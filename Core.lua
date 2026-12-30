@@ -322,6 +322,44 @@ Kit.RegisterHub("spotlight", {
   end,
 })
 
+-- Concise status summary for the shared /gdebug command.
+local function DebugStatus()
+  local db = GS.DB()
+  local s = db.sources or {}
+  local navApi = _G.GrandNavigatorAPI
+  local navOk = type(navApi) == "table" and navApi.version == 1
+  local qdbOk = GS.Sources and GS.Sources.QuestieFit and (GS.Sources.QuestieFit() ~= nil)
+  return {
+    string.format("v%s | bar=%s | theme=%s | sources=cmd:%s set:%s plc:%s",
+      tostring(GS.version), GS.UI and GS.UI.IsShown and GS.UI.IsShown() and "open" or "closed",
+      tostring(db.theme), s.commands and "on" or "off", s.settings and "on" or "off", s.places and "on" or "off"),
+    string.format("navAPI=%s | questieDB=%s | matchAll=%s | errors=%d",
+      navOk and "yes" or "no", qdbOk and "yes" or "no", Kit.Linked() and "on" or "off", #(GS.errors or {})),
+  }
+end
+
+-- Detailed chat breakdown for /gdebug spotlight.
+local function DebugDetail()
+  local chat = DEFAULT_CHAT_FRAME
+  local function say(s)
+    if chat and chat.AddMessage then pcall(chat.AddMessage, chat, s) else print(s) end
+  end
+  local lines = DebugStatus()
+  say("|cffd9bf4d[Grand Spotlight]|r " .. lines[1])
+  say("  " .. lines[2])
+  if GS.errors and #GS.errors > 0 then
+    for _, e in ipairs(GS.errors) do say("  error: " .. tostring(e)) end
+  end
+end
+
+Kit.RegisterDebug("spotlight", {
+  title = GS.NAME,
+  order = 30,
+  aliases = { "spot", "gspot" },
+  status = DebugStatus,
+  detail = DebugDetail,
+})
+
 -- Key bindings -------------------------------------------------------------------------------------------------------
 
 -- Refreshes the localized names shown under Key Bindings > AddOns > Grand Spotlight.

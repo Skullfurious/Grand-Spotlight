@@ -11,7 +11,7 @@ Standalone quick-search bar (`Ctrl+Space`) for World of Warcraft Forever (Interf
 ## Facts
 
 - Repository: `Skullfurious/Grand-Spotlight` (public). CurseForge: Project ID `1918613`, slug `grand-spotlight`.
-- Commands: `/gspot`, `/gspotlight` (`help`, `open`, `settings`, `reset`, or `<query>`). Keybind: `GRANDSPOTLIGHT_TOGGLE` (`Ctrl+Space` default when free, skipped on macOS).
+- Commands: `/gspot`, `/grandspotlight` (`help`, `open`, `settings`, `reset`, or `<query>`; plus shared `/gdebug` / `/gdebug spotlight`). Keybind: `GRANDSPOTLIGHT_TOGGLE` (`Ctrl+Space` default when free, skipped on macOS).
 - Saved variables: `GrandSpotlightDB` (`theme`, `language`, `sources`, `keySets`, `themeLink`, `themeCache`, `grandHub`). Licence: GPL-3.0-or-later.
 - Version: `## Version` in `GrandSpotlight.toc` and `GS.version` in `Core.lua`.
 - Globals: `GrandSpotlight`, `GrandSpotlightDB`, `GrandThemeLink`, `GrandSpotlight_Binding`, `BINDING_*`, `SLASH_*`.
@@ -27,7 +27,7 @@ Standalone quick-search bar (`Ctrl+Space`) for World of Warcraft Forever (Interf
 | `Search.lua` | Query parser, multi-source ranking, sliced async search runner, row execution |
 | `UI.lua` | Themed Spotlight search bar, keyboard/mouse navigation, debounced typing |
 | `Settings.lua` | `Options > AddOns > Grand Spotlight` panel (theme, hub, sources, language, keybind readout) |
-| `Commands.lua` | `/gspot` and `/gspotlight` slash commands |
+| `Commands.lua` | `/gspot` and `/grandspotlight` slash commands |
 
 ## Fixed rules
 

@@ -1,7 +1,7 @@
 Grand Spotlight changelog
 
 Unreleased
-- Initial standalone release of Grand Spotlight (`Ctrl+Space`, `/gspot`, `/gspotlight`).
+- Initial standalone release of Grand Spotlight (`Ctrl+Space`, `/gspot`, `/grandspotlight`), including the shared `/gdebug` command (`/gdebug` prints a concise status for each installed Grand addon; `/gdebug spotlight` prints Spotlight details).
 - Live dynamic search across installed addon slash commands (with alias grouping and argument forwarding), addon settings pages (Blizzard Settings and Grand Minimap Hub addons), and optional QuestieDB NPCs, quests, services and places.
 - Routes to picked locations via Grand Navigator (`GrandNavigatorAPI`) when installed, or drops a super-tracked Blizzard map pin standalone.
 - Full ThemeKit styling with all 24 built-in themes, Match All Grand Addons, Grand Creator Kit live preview support, and shared Grand Minimap Button registration.

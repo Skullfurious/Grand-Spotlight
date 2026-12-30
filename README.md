@@ -21,7 +21,7 @@ Open the bar from anywhere to run installed addon slash commands, jump directly 
 
 1. Copy `GrandSpotlight` into `World of Warcraft\_forever_\Interface\AddOns\` and restart the game client.
 2. Enable **Grand Spotlight** on the character select screen's AddOns list.
-3. Press **Ctrl+Space** (bound automatically on Windows when free; set your own key under **Key Bindings > AddOns > Grand Spotlight** on macOS or if already bound), or type `/gspot` or `/gspotlight`.
+3. Press **Ctrl+Space** (bound automatically on Windows when free; set your own key under **Key Bindings > AddOns > Grand Spotlight** on macOS or if already bound), or type `/gspot` or `/grandspotlight`.
 
 ## Commands
 
@@ -30,6 +30,7 @@ Open the bar from anywhere to run installed addon slash commands, jump directly 
 - `/gspot settings` — Open the settings page under **Options > AddOns > Grand Spotlight**.
 - `/gspot reset` — Reset Grand Spotlight settings to defaults.
 - `/gspot help` — Show command usage in chat.
+- `/gdebug` — Print a concise status summary for every installed Grand addon (`/gdebug spotlight` for Spotlight details).
 
 ---
 
@@ -43,7 +44,7 @@ Open the bar from anywhere to run installed addon slash commands, jump directly 
 | `Search.lua` | Query parser, ranking, sliced search runner, result execution |
 | `UI.lua` | Themed Spotlight bar, keyboard and mouse navigation |
 | `Settings.lua` | `Options > AddOns > Grand Spotlight` panel |
-| `Commands.lua` | `/gspot` and `/gspotlight` slash commands |
+| `Commands.lua` | `/gspot` and `/grandspotlight` slash commands |
 | `Locales/` | Language runtime and translations for all 8 languages |
 
 ---

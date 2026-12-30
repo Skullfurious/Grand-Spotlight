@@ -1,6 +1,6 @@
 local _, ns = ...
 
--- Slash commands for Grand Spotlight: /gspot and /gspotlight.
+-- Slash commands for Grand Spotlight: /gspot and /grandspotlight.
 local GS = GrandSpotlight
 local L = GS.L
 local lower = string.lower
@@ -10,7 +10,7 @@ local function printHelp()
   GS.Print(L["Commands: /gspot [query], /gspot open, /gspot settings, /gspot reset, /gspot help"])
 end
 
--- Dispatches /gspot and /gspotlight input.
+-- Dispatches /gspot and /grandspotlight input.
 local function handleSlash(msg)
   local text = type(msg) == "string" and msg:gsub("^%s+", ""):gsub("%s+$", "") or ""
   local cmd = lower(text)
@@ -38,5 +38,5 @@ local function handleSlash(msg)
 end
 
 SLASH_GRANDSPOTLIGHT1 = "/gspot"
-SLASH_GRANDSPOTLIGHT2 = "/gspotlight"
+SLASH_GRANDSPOTLIGHT2 = "/grandspotlight"
 SlashCmdList.GRANDSPOTLIGHT = GS.Guard("slash", handleSlash)
