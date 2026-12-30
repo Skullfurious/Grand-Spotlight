@@ -2,7 +2,6 @@
 
 ## Scheduled
 
-- **Animate Spotlight opening like XP Tooltip / GrandNotifier:** add the matching reveal/open animation (and corner-ornament/content fade, zero allocations in `OnUpdate`, reading `GrandCompassHUDDB.tipP` timings when available with matching standalone defaults) when opening/closing the Spotlight search bar.
 - In-game testing across combat lockdown, `/reload`, `/g` slash ranking, fuzzy shop/service queries (`nearby armr shop`, `nearest armor store`, `nearby ammo shop`, `nearest vendor`), GrandNavigator NPC auto-clear on arrival/talk, live theme/language switches, QuestieDB present/absent, and GrandNavigator present/absent.
 - Set `CF_API_TOKEN` repo secret and publish first release (`v0.1.0`).
 
