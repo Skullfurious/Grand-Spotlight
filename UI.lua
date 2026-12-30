@@ -2,8 +2,11 @@ local _, ns = ...
 
 -- Themed Spotlight search bar: keyboard navigation, mouse hover/click, debounced typing and live ThemeKit styling.
 local GS = GrandSpotlight
-local L, Search = GS.L, GS.Search
+local L, Search, Kit = GS.L, GS.Search, GS.ThemeKit
 local floor, format = math.floor, string.format
+
+local SCAN_OPTS = { inset = 1, layer = "BACKGROUND", sublevel = 1, autoResize = true }
+local CORNER_OPTS = { size = 8, thickness = 1.5, inset = 3, alpha = 0.85, layer = "OVERLAY", sublevel = 2 }
 
 local UI = {
   WIDTH = 460,
@@ -60,7 +63,12 @@ local function paint()
     end
   end
   ui.note:SetText(UI.note or "")
-  ui.frame:SetHeight(64 + UI.ROW_H * count)
+  local h = 64 + UI.ROW_H * count
+  ui.frame:SetHeight(h)
+  if h ~= ui.lastH then
+    ui.lastH = h
+    Kit.ApplyScanlines(ui.frame, GS.Theme(), SCAN_OPTS)
+  end
 end
 
 local function showResults(res)
@@ -87,6 +95,9 @@ function UI.Skin()
     line:SetColorTexture(edge[1], edge[2], edge[3], 0.90)
   end
   ui.divider:SetColorTexture(edge[1], edge[2], edge[3], 0.45)
+  Kit.ApplyScanlines(ui.frame, p, SCAN_OPTS)
+  Kit.ApplyCornerOrnaments(ui.frame, p, CORNER_OPTS)
+  ui.lastH = ui.frame:GetHeight()
 
   GS.LocFont(ui.box, face, 16, "")
   ui.box:SetTextColor(ink[1], ink[2], ink[3], 1)

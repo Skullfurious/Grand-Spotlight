@@ -6,5 +6,5 @@ Unreleased
 - Accuracy-first result ranking across all sources (exact primary, primary prefix with closer matches first, secondary exact, primary word-boundary, secondary prefix, substring, then typo-tolerant fuzzy matches) with alphabetical sorting only as a final tiebreaker.
 - Typo-tolerant fuzzy search and expanded natural service/shop query variants (including proximity words like `nearest`/`nearby`/`closest` and armor, ammo, vendor, shop, repair, goods, reagent, and food/drink terms).
 - Routes to picked locations via Grand Navigator (`GrandNavigatorAPI`) when installed, passing destination `title`, `npcId`, and `npcName` when routing to an NPC/service or quest giver so routes auto-clear on arrival or NPC interaction, or drops a super-tracked Blizzard map pin standalone.
-- Full ThemeKit styling with all 24 built-in themes, Match All Grand Addons, Grand Creator Kit live preview support, and shared Grand Minimap Button registration.
+- Full ThemeKit styling with all 24 built-in themes, theme-controlled scanlines and corner ornaments (with live Grand Creator Kit updates), Match All Grand Addons, and shared Grand Minimap Button registration.
 - Settings page under Options > AddOns > Grand Spotlight with theme picker, source toggles, hotkey readout, and reload-free language switching across 9 languages.

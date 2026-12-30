@@ -279,9 +279,10 @@ function GS.Theme()
   return Kit.Palette(db.theme, db)
 end
 
--- Repaints the Spotlight bar with the current theme.
+-- Repaints the Spotlight bar and any open themed settings popup with the current theme.
 function GS.ApplyTheme()
   if GS.UI and GS.UI.Skin then GS.UI.Skin() end
+  if GS.SkinSettings then GS.SkinSettings() end
 end
 
 -- Picks a theme by id, notifies shared matching, and refreshes UI and settings.

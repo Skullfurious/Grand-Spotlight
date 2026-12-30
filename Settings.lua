@@ -8,8 +8,18 @@ local format = string.format
 
 local BORDER = { 0.60, 0.50, 0.30, 1 }
 local RULE = { 0.55, 0.42, 0.24, 0.80 }
+local MENU_SCAN_OPTS = { inset = 1, layer = "BACKGROUND", sublevel = 1, autoResize = true }
+local MENU_CORNER_OPTS = { size = 7, thickness = 1.5, inset = 2, alpha = 0.80, layer = "OVERLAY", sublevel = 2 }
 
 local panel, refreshers, activeMenu = nil, {}, nil
+
+-- Applies the active theme's scanlines and corner ornaments to the settings dropdown popup if created.
+function GS.SkinSettings()
+  if not activeMenu then return end
+  local p = GS.Theme()
+  Kit.ApplyScanlines(activeMenu, p, MENU_SCAN_OPTS)
+  Kit.ApplyCornerOrnaments(activeMenu, p, MENU_CORNER_OPTS)
+end
 
 -- Applies a 1px border and solid fill behind a control frame.
 local function box(frame, shade, alpha)
@@ -170,6 +180,7 @@ local function openMenu(anchor, width, items, onPick)
   m:ClearAllPoints()
   m:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
   m:SetSize(width, math.max(24, visible * rowH + 8))
+  GS.SkinSettings()
   m:Show()
 end
 
