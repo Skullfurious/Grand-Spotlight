@@ -1,0 +1,35 @@
+## Interface: 16001
+## Title: Grand Spotlight
+## Notes: Quick-search bar (Ctrl+Space) for slash commands, addon settings, NPCs, quests, services and places. /gspot opens it.
+## Notes-deDE: Schnellsuche (Strg+Leertaste) für Slash-Befehle, Addon-Einstellungen, NSCs, Quests, Dienste und Orte. /gspot öffnet sie.
+## Notes-esES: Barra de búsqueda rápida (Ctrl+Espacio) para comandos de barra, ajustes de addons, PNJ, misiones, servicios y lugares. /gspot la abre.
+## Notes-frFR: Barre de recherche rapide (Ctrl+Espace) pour les commandes slash, réglages d'addons, PNJ, quêtes, services et lieux. /gspot l'ouvre.
+## Notes-koKR: 슬래시 명령어, 애드온 설정, NPC, 퀘스트, 서비스 및 장소를 빠르게 찾는 검색창(Ctrl+Space)입니다. /gspot으로 엽니다.
+## Notes-ptBR: Barra de busca rápida (Ctrl+Espaço) para comandos de barra, configurações de addons, NPCs, missões, serviços e locais. /gspot abre a barra.
+## Notes-ruRU: Быстрый поиск (Ctrl+Пробел) по слэш-командам, настройкам аддонов, НИП, заданиям, службам и местам. /gspot открывает строку.
+## Notes-zhCN: 快速搜索栏（Ctrl+空格），可搜索斜杠命令、插件设置、NPC、任务、服务和地点。/gspot 打开搜索栏。
+## Notes-zhTW: 快速搜尋列（Ctrl+空白鍵），可搜尋斜線指令、插件設定、NPC、任務、服務與地點。/gspot 開啟搜尋列。
+## Author: skullfurious
+## X-License: GPL-3.0-or-later
+## Version: 0.1.0
+## OptionalDeps: GrandCreatorKit, GrandNavigator, Questie
+## SavedVariables: GrandSpotlightDB
+## IconTexture: Interface\Icons\INV_Misc_Spyglass_03
+
+Locales\Setup.lua
+Locales\Locale.lua
+Locales\deDE.lua
+Locales\esES.lua
+Locales\frFR.lua
+Locales\koKR.lua
+Locales\ptBR.lua
+Locales\ruRU.lua
+Locales\zhCN.lua
+Locales\zhTW.lua
+ThemeKit.lua
+Core.lua
+Sources.lua
+Search.lua
+UI.lua
+Settings.lua
+Commands.lua

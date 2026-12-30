@@ -1,0 +1,3 @@
+<Bindings>
+	<Binding name="GRANDSPOTLIGHT_TOGGLE" category="Grand Spotlight">GrandSpotlight_Binding("toggle")</Binding>
+</Bindings>

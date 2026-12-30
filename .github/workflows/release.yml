@@ -1,0 +1,28 @@
+name: Package and release
+
+# Push a version tag (e.g. `git tag v0.1.0 && git push origin v0.1.0`) to build
+# Grand Spotlight with the BigWigs packager and attach the zip plus release.json to a
+# GitHub release and upload it to CurseForge. CurseBreaker installs and updates from those releases.
+on:
+  push:
+    tags:
+      - "*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Package and upload
+        uses: BigWigsMods/packager@v2
+        env:
+          GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
+          # Lets the packager upload to CurseForge (project ID comes from the TOC).
+          CF_API_KEY: ${{ secrets.CF_API_TOKEN }}
