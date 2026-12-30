@@ -8,8 +8,33 @@ local lower, format = string.lower, string.format
 local Search = {}
 GS.Search = Search
 
-local AMMO_WORDS = { ammo = true, ammunition = true, arrows = true, arrow = true, bullets = true, bullet = true }
 local RANK_WORDS = { rare = { [2] = true, [4] = true }, elite = { [1] = true, [2] = true }, boss = { [3] = true } }
+
+-- Applies a classified service/proximity token (category, value, subFilter) to parsed query q.
+local function applyToken(q, cat, val, sub, isFuzzy, dist)
+  if cat == "near" then
+    q.near = true
+    return true
+  elseif cat == "ammo" then
+    q.ammo = true
+  elseif cat == "specialty" then
+    if not q.specialty or (q.specialty == "goods" and val == "trade") then
+      q.specialty = val
+    end
+    if sub then q.subFilter = sub end
+  elseif cat == "vendor" then
+    q.vendor = true
+  elseif cat == "kind" then
+    if not q.kind or q.kind == "vendor" then q.kind = val end
+  else
+    return false
+  end
+  if isFuzzy then
+    q.fuzzyService = true
+    q.fuzzyDist = (q.fuzzyDist or 0) + (dist or 1)
+  end
+  return true
+end
 
 -- Placeholder hint shown while the search box is empty.
 function Search.Hint()
@@ -40,30 +65,77 @@ function Search.Parse(text)
     }
   end
 
-  local q, n = { raw = text, words = {}, rest = {} }, 0
+  local q, n = { raw = text, words = {}, rest = {}, serviceRest = {} }, 0
+  local unmatched = {}
+  local rawWords = {}
   for w in lower(text):gmatch("[^%s]+") do
-    q.words[#q.words + 1] = w
+    rawWords[#rawWords + 1] = w
     n = n + #w
-    local rank = RANK_WORDS[w] or RANK_WORDS[w:gsub("s$", "")]
-    if AMMO_WORDS[w] then
-      q.ammo = true
-    elseif rank then
-      q.ranks = rank
-    elseif Sources.ServiceKind(w) then
-      q.kind = Sources.ServiceKind(w)
-    else
-      q.rest[#q.rest + 1] = w
-    end
   end
   if n < 2 then return nil end
+
+  -- Pass 1: classify exact proximity, rank and service/shop keywords.
+  local coreWords = {}
+  local multiWord = #rawWords > 1
+  for i = 1, #rawWords do
+    local w = rawWords[i]
+    q.words[i] = w
+    local rank = RANK_WORDS[w] or RANK_WORDS[w:gsub("s$", "")]
+    local cat, val, sub = Sources.ClassifyWord(w)
+    if cat == "near" and multiWord then
+      q.near = true
+    elseif rank then
+      q.ranks = rank
+      coreWords[#coreWords + 1] = w
+    elseif cat and cat ~= "near" then
+      applyToken(q, cat, val, sub, false, 0)
+      coreWords[#coreWords + 1] = w
+    else
+      coreWords[#coreWords + 1] = w
+      unmatched[#unmatched + 1] = w
+    end
+  end
+
+  -- Pass 2: typo-tolerant fuzzy classification for remaining words (length >= 4).
+  local fuzzyNearWords = {}
+  for i = 1, #unmatched do
+    local w = unmatched[i]
+    local cat, val, sub, dist = Sources.FuzzyClassifyWord(w, multiWord)
+    if cat == "near" and multiWord then
+      q.near = true
+      fuzzyNearWords[w] = true
+    elseif cat and cat ~= "near" then
+      applyToken(q, cat, val, sub, true, dist)
+      q.rest[#q.rest + 1] = w
+    else
+      q.rest[#q.rest + 1] = w
+      q.serviceRest[#q.serviceRest + 1] = w
+    end
+  end
+
+  -- Strip fuzzy-matched proximity words from coreWords when other core words remain.
+  if next(fuzzyNearWords) then
+    local filtered = {}
+    for i = 1, #coreWords do
+      if not fuzzyNearWords[coreWords[i]] then filtered[#filtered + 1] = coreWords[i] end
+    end
+    if #filtered > 0 then coreWords = filtered end
+  end
+
+  if q.vendor and not (q.kind or q.ammo or q.specialty) then
+    q.kind = "vendor"
+  end
+  q.coreWords = #coreWords > 0 and coreWords or q.words
   return q
 end
 
--- Orders merged search results: explicit slash priority, match quality, same continent & nearer distance, then name.
+-- Orders merged search results by accuracy tier, match tightness, explicit slash/source priority, proximity, then name.
 local function better(a, b)
   local pa, pb = a.priority or 2, b.priority or 2
   if (pa == 0) ~= (pb == 0) then return pa == 0 end
   if a.score ~= b.score then return a.score < b.score end
+  local ta, tb = a.tight or 0, b.tight or 0
+  if ta ~= tb then return ta < tb end
   if pa ~= pb then return pa < pb end
   if a.here ~= nil and b.here ~= nil then
     if a.here ~= b.here then return a.here end

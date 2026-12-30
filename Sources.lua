@@ -7,19 +7,94 @@ local _, ns = ...
 --   4. Location navigation via GrandNavigatorAPI (version 1) or standalone Blizzard map pin fallback.
 local GS = GrandSpotlight
 local L, LocKey, Kit = GS.L, GS.LocKey, GS.ThemeKit
-local sqrt, floor, lower, format, min = math.sqrt, math.floor, string.lower, string.format, math.min
+local sqrt, floor, lower, format, min, abs, byte = math.sqrt, math.floor, string.lower, string.format, math.min, math.abs, string.byte
 
 local Sources = {
   SLICE = 40,
   MAX_PLACED = 400,
   MAX_POINTS = 200,
+  ARMOR = 4,
   PROJECTILE = 6,
   QDB_CONTRACT = 6,
   QDB_OLD_CONTRACT = 2,
 }
 GS.Sources = Sources
 
--- Shared text matching -----------------------------------------------------------------------------------------------
+-- Shared text matching & typo-tolerant scoring -----------------------------------------------------------------------
+-- Score tiers (lower is better):
+--   0 = exact primary match
+--   1 = prefix match on primary (tight = extra length)
+--   2 = exact match on secondary alias/subtitle or exact service match
+--   3 = word-boundary prefix match on primary
+--   4 = prefix / word-boundary prefix match on secondary alias/subtitle
+--   5 = substring match on primary
+--   6 = substring match on secondary alias/subtitle/combined
+--   7 = typo-tolerant fuzzy match on primary or fuzzy service match
+--   8 = typo-tolerant fuzzy match on secondary alias/subtitle/combined
+
+local dlPrev2, dlPrev1, dlCurr = {}, {}, {}
+
+-- Returns maximum allowed edit distance for a query token of length len.
+local function fuzzyMax(len)
+  if len >= 6 then return 2 end
+  if len >= 3 then return 1 end
+  return 0
+end
+
+-- Returns bounded Damerau-Levenshtein distance (<= maxDist) between a and b[1..bLen], or nil if > maxDist.
+function Sources.EditDistance(a, b, maxDist, bLen)
+  if type(a) ~= "string" or type(b) ~= "string" or type(maxDist) ~= "number" or maxDist < 0 then
+    return nil
+  end
+  local la = #a
+  local lb = bLen or #b
+  if lb > #b then lb = #b end
+  if la == lb and (bLen == nil or bLen == #b) and a == b then return 0 end
+  local diff = la - lb
+  if diff < 0 then diff = -diff end
+  if diff > maxDist then return nil end
+  if la == 0 then return lb end
+  if lb == 0 then return la end
+  if maxDist == 0 then
+    for i = 1, la do
+      if byte(a, i) ~= byte(b, i) then return nil end
+    end
+    return 0
+  end
+  if la > 32 or lb > 32 then return nil end
+
+  for j = 0, lb do dlPrev1[j] = j end
+  local prevA = 0
+  for i = 1, la do
+    local ca = byte(a, i)
+    dlCurr[0] = i
+    local rowMin = i
+    local prevB = 0
+    for j = 1, lb do
+      local cb = byte(b, j)
+      local best = dlPrev1[j] + 1
+      local ins = dlCurr[j - 1] + 1
+      if ins < best then best = ins end
+      local rep = dlPrev1[j - 1] + (ca == cb and 0 or 1)
+      if rep < best then best = rep end
+      if i > 1 and j > 1 and ca == prevB and prevA == cb then
+        local trans = dlPrev2[j - 2] + 1
+        if trans < best then best = trans end
+      end
+      dlCurr[j] = best
+      if best < rowMin then rowMin = best end
+      prevB = cb
+    end
+    if rowMin > maxDist then return nil end
+    prevA = ca
+    local tmp = dlPrev2
+    dlPrev2 = dlPrev1
+    dlPrev1 = dlCurr
+    dlCurr = tmp
+  end
+  local d = dlPrev1[lb]
+  return d <= maxDist and d or nil
+end
 
 -- True when every word in words appears as a plain substring in text.
 local function holds(text, words)
@@ -30,14 +105,163 @@ local function holds(text, words)
 end
 Sources.Holds = holds
 
--- Match quality for lowercase name and optional subtitle: 0 exact, 1 prefix, 2 word start, 3 anywhere; nil no match.
-function Sources.Score(name, sub, words)
-  if type(name) ~= "string" or name == "" or #words == 0 then return nil end
-  local all = table.concat(words, " ")
-  if name == all then return 0 end
-  if name:sub(1, #all) == all then return 1 end
-  if (" " .. name):find(" " .. all, 1, true) then return 2 end
-  if holds(sub and (name .. " " .. sub) or name, words) then return 3 end
+-- Returns best fuzzy edit distance and extra length penalty for word w against tokens in text, or nil.
+local function fuzzyWordInText(w, text)
+  local lw = #w
+  local maxD = fuzzyMax(lw)
+  if maxD == 0 or type(text) ~= "string" or text == "" then return nil end
+  local bestD, bestPen
+  for tok in text:gmatch("[^%s%p]+") do
+    local lt = #tok
+    local d = Sources.EditDistance(w, tok, maxD)
+    local pen = d and abs(lt - lw) or nil
+    if not d and lw >= 4 and lt > lw + maxD then
+      local pd = Sources.EditDistance(w, tok, 1, lw)
+      if not pd then pd = Sources.EditDistance(w, tok, 1, lw + 1) end
+      if pd then
+        d = pd
+        pen = 10 + (lt - lw)
+      end
+    end
+    if d and (not bestD or d < bestD or (d == bestD and pen < bestPen)) then
+      bestD, bestPen = d, pen
+      if bestD == 1 and bestPen == 0 then break end
+    end
+  end
+  return bestD, bestPen
+end
+
+-- Returns fuzzy tightness penalty when every word matches text (plain or fuzzy) with at least one fuzzy token.
+local function fuzzyTextTight(text, words)
+  if type(text) ~= "string" or text == "" or #words == 0 then return nil end
+  local totalD, totalPen, anyFuzzy = 0, 0, false
+  for i = 1, #words do
+    local w = words[i]
+    if not text:find(w, 1, true) then
+      local d, pen = fuzzyWordInText(w, text)
+      if not d then return nil end
+      totalD = totalD + d
+      totalPen = totalPen + (pen or 0)
+      anyFuzzy = true
+    end
+  end
+  if not anyFuzzy then return nil end
+  return totalD * 1000 + totalPen + #text
+end
+
+-- Scores lowercase name, optional subtitle and optional alias list against words; returns tier (0..8), tight or nil.
+function Sources.Score(name, sub, words, aliases)
+  if type(name) ~= "string" or name == "" or type(words) ~= "table" or #words == 0 then return nil end
+  local nWords = #words
+  local all = nWords == 1 and words[1] or table.concat(words, " ")
+  local allLen = #all
+
+  -- Tier 0 & 1: exact and prefix match on primary label.
+  if name == all then return 0, 0 end
+  if name:sub(1, allLen) == all then return 1, #name - allLen end
+
+  -- Tier 2: exact match on secondary alias or subtitle.
+  if aliases then
+    for i = 1, #aliases do
+      if aliases[i] == all then return 2, 0 end
+    end
+  end
+  if sub and sub == all then return 2, 1 end
+
+  -- Tier 3: word-boundary prefix match on primary label.
+  if (" " .. name):find(" " .. all, 1, true) then
+    return 3, #name - allLen
+  end
+
+  -- Tier 4: prefix or word-boundary prefix match on secondary alias or subtitle.
+  local best4
+  if aliases then
+    for i = 1, #aliases do
+      local a = aliases[i]
+      local t
+      if a:sub(1, allLen) == all then
+        t = #a - allLen
+      elseif (" " .. a):find(" " .. all, 1, true) then
+        t = 500 + (#a - allLen)
+      end
+      if t and (not best4 or t < best4) then best4 = t end
+    end
+  end
+  if sub and sub ~= "" then
+    local t
+    if sub:sub(1, allLen) == all then
+      t = 250 + (#sub - allLen)
+    elseif (" " .. sub):find(" " .. all, 1, true) then
+      t = 750 + (#sub - allLen)
+    end
+    if t and (not best4 or t < best4) then best4 = t end
+  end
+  if best4 then return 4, best4 end
+
+  -- Tier 5: substring match on primary label.
+  local pPos = name:find(all, 1, true)
+  if pPos then return 5, pPos + (#name - allLen) end
+  if nWords > 1 and holds(name, words) then
+    return 5, 500 + #name
+  end
+
+  -- Tier 6: substring match on secondary alias, subtitle, or combined text.
+  local best6
+  if aliases then
+    for i = 1, #aliases do
+      local a = aliases[i]
+      local pos = a:find(all, 1, true)
+      if pos then
+        local t = pos + (#a - allLen)
+        if not best6 or t < best6 then best6 = t end
+      end
+    end
+  end
+  if sub and sub ~= "" then
+    local pos = sub:find(all, 1, true)
+    if pos then
+      local t = 250 + pos + (#sub - allLen)
+      if not best6 or t < best6 then best6 = t end
+    end
+  end
+  local combined
+  if not best6 and nWords > 1 and ((aliases and #aliases > 0) or (sub and sub ~= "")) then
+    combined = name
+    if aliases and #aliases > 0 then combined = combined .. " " .. table.concat(aliases, " ") end
+    if sub and sub ~= "" then combined = combined .. " " .. sub end
+    if holds(combined, words) then best6 = 500 + #combined end
+  end
+  if best6 then return 6, best6 end
+
+  -- Tier 7: typo-tolerant fuzzy match on primary label.
+  local f7 = fuzzyTextTight(name, words)
+  if f7 then return 7, f7 end
+
+  -- Tier 8: typo-tolerant fuzzy match on secondary alias, subtitle, or combined text.
+  local best8
+  if aliases then
+    for i = 1, #aliases do
+      local t = fuzzyTextTight(aliases[i], words)
+      if t and (not best8 or t < best8) then best8 = t end
+    end
+  end
+  if sub and sub ~= "" then
+    local t = fuzzyTextTight(sub, words)
+    if t then
+      t = t + 250
+      if not best8 or t < best8 then best8 = t end
+    end
+  end
+  if not best8 and nWords > 1 and ((aliases and #aliases > 0) or (sub and sub ~= "")) then
+    if not combined then
+      combined = name
+      if aliases and #aliases > 0 then combined = combined .. " " .. table.concat(aliases, " ") end
+      if sub and sub ~= "" then combined = combined .. " " .. sub end
+    end
+    local t = fuzzyTextTight(combined, words)
+    if t then best8 = t + 500 end
+  end
+  if best8 then return 8, best8 end
   return nil
 end
 
@@ -94,32 +318,58 @@ function Sources.ScanCommands()
   return out
 end
 
+-- Scores a single slash token against tok (with leading "/") and bare (without "/"); returns tier, tight or nil.
+local function scoreSlash(lc, tok, bare, isPrimary)
+  if lc == tok then return isPrimary and 0 or 2, 0 end
+  if lc:sub(1, #tok) == tok then return isPrimary and 1 or 4, #lc - #tok end
+  local lbare = lc:sub(2)
+  local pos = lbare:find(bare, 1, true)
+  if pos then return isPrimary and 5 or 6, pos + (#lbare - #bare) end
+  local maxD = fuzzyMax(#bare)
+  if maxD > 0 then
+    local d = Sources.EditDistance(bare, lbare, maxD)
+    if not d and #bare >= 4 and #lbare > #bare + maxD then
+      d = Sources.EditDistance(bare, lbare, 1, #bare) or Sources.EditDistance(bare, lbare, 1, #bare + 1)
+    end
+    if d then return isPrimary and 7 or 8, d * 1000 + abs(#lbare - #bare) end
+  end
+  return nil
+end
+
 -- Searches registered slash commands and appends matching rows to out.
 function Sources.SearchCommands(q, out)
   local entries = Sources.ScanCommands()
+  local words = q.coreWords or q.words
   for i = 1, #entries do
     local e = entries[i]
-    local best
+    local bestScore, bestTight, matchedAlias
     if q.slash then
       local tok = q.cmdToken
-      for _, c in ipairs(e.cmds) do
-        local lc = lower(c)
-        local s
-        if lc == tok then s = 0
-        elseif lc:sub(1, #tok) == tok then s = 1
-        elseif lc:find(tok:sub(2), 1, true) then s = 2 end
-        if s and (not best or s < best) then best = s end
+      local bare = tok:sub(2)
+      bestScore, bestTight = scoreSlash(lower(e.primary), tok, bare, true)
+      for j = 1, #e.aliases do
+        local s, t = scoreSlash(lower(e.aliases[j]), tok, bare, false)
+        if s and (not bestScore or s < bestScore or (s == bestScore and t < bestTight)) then
+          bestScore, bestTight, matchedAlias = s, t, e.aliases[j]
+        end
       end
     else
-      local aliasText = #e.aliases > 0 and lower(table.concat(e.aliases, " ")) or ""
-      local extra = lower(e.id) .. (e.desc and (" " .. lower(e.desc)) or "") .. (aliasText ~= "" and (" " .. aliasText) or "")
-      for _, c in ipairs(e.cmds) do
-        local bare = lower(c):gsub("^/", "")
-        local s = Sources.Score(bare, extra, q.words)
-        if s and (not best or s < best) then best = s end
+      local pbare = lower(e.primary):gsub("^/", "")
+      local laliases
+      if #e.aliases > 0 then
+        laliases = {}
+        for j = 1, #e.aliases do laliases[j] = lower(e.aliases[j]):gsub("^/", "") end
+      end
+      local extra = lower(e.id) .. (e.desc and (" " .. lower(e.desc)) or "")
+      bestScore, bestTight = Sources.Score(pbare, extra, words, laliases)
+      if q.coreWords and q.coreWords ~= q.words then
+        local s2, t2 = Sources.Score(pbare, extra, q.words, laliases)
+        if s2 and (not bestScore or s2 < bestScore or (s2 == bestScore and t2 < bestTight)) then
+          bestScore, bestTight = s2, t2
+        end
       end
     end
-    if best ~= nil then
+    if bestScore ~= nil then
       local parts = {}
       if e.desc then parts[#parts + 1] = e.desc end
       if #e.aliases > 0 then parts[#parts + 1] = table.concat(e.aliases, ", ") end
@@ -132,10 +382,11 @@ function Sources.SearchCommands(q, out)
         tag = LocKey("Command"),
         name = e.primary,
         detail = detail,
-        where = #e.aliases > 0 and e.aliases[1] or "",
+        where = matchedAlias or (#e.aliases > 0 and e.aliases[1] or ""),
         cmdId = e.id,
         args = q.slash and (q.cmdArgs or "") or "",
-        score = best,
+        score = bestScore,
+        tight = bestTight or 0,
         priority = q.slash and 0 or 1,
       }
     end
@@ -262,10 +513,15 @@ function Sources.SearchSettings(q, out)
   if q.slash then return end
   local entries = Sources.ScanSettings()
   local suffix = "settings options " .. lower(L["Settings"])
+  local words = q.coreWords or q.words
   for i = 1, #entries do
     local e = entries[i]
-    local sub = (e.alias and (e.alias .. " ") or "") .. suffix
-    local s = Sources.Score(e.ltitle, sub, q.words)
+    local aliases = (e.alias and e.alias ~= e.ltitle) and { e.alias } or nil
+    local s, t = Sources.Score(e.ltitle, suffix, words, aliases)
+    if q.coreWords and q.coreWords ~= q.words then
+      local s2, t2 = Sources.Score(e.ltitle, suffix, q.words, aliases)
+      if s2 and (not s or s2 < s or (s2 == s and t2 < t)) then s, t = s2, t2 end
+    end
     if s ~= nil then
       out[#out + 1] = {
         kind = "settings",
@@ -277,6 +533,7 @@ function Sources.SearchSettings(q, out)
         categoryID = e.categoryID,
         legacyFrame = e.legacyFrame,
         score = s,
+        tight = t or 0,
         priority = 1,
       }
     end
@@ -327,21 +584,162 @@ Sources.SERVICE_KINDS = {
   stable = "STABLEMASTER", battle = "BATTLEMASTER", vendor = "VENDOR", trainer = "TRAINER", spirit = "SPIRIT_HEALER",
 }
 local SERVICE_ALIASES = {
-  repairs = "repair", smith = "repair", armorer = "repair",
-  innkeeper = "inn", hearth = "inn", rest = "inn",
+  repairs = "repair", smith = "repair", blacksmith = "repair", weaponsmith = "repair", fix = "repair",
+  innkeeper = "inn", hearth = "inn", hearthstone = "inn", rest = "inn", tavern = "inn",
   fp = "flight", flightmaster = "flight", gryphon = "flight", taxi = "flight", wyvern = "flight",
-  banker = "bank", ah = "auction", auctioneer = "auction", stables = "stable", stablemaster = "stable",
-  bg = "battle", battlemaster = "battle", merchant = "vendor", trainers = "trainer",
+  bat = "flight", hippogryph = "flight", windrider = "flight", fly = "flight",
+  banker = "bank", vault = "bank",
+  ah = "auction", auctioneer = "auction", auctionhouse = "auction",
+  stables = "stable", stablemaster = "stable", pet = "stable",
+  bg = "battle", battlemaster = "battle", battleground = "battle",
+  vendors = "vendor", shop = "vendor", shops = "vendor", store = "vendor", stores = "vendor",
+  merchant = "vendor", merchants = "vendor", sell = "vendor", seller = "vendor", junk = "vendor",
+  buy = "vendor", dealer = "vendor",
+  trainers = "trainer", train = "trainer",
   healer = "spirit", graveyard = "spirit", spirithealer = "spirit",
 }
-local AMMO_TITLES = { "gunsmith", "bowyer", "bow merchant", "gun merchant", "ammunition", "fletcher" }
+local NEAR_WORDS = {
+  nearest = true, nearby = true, closest = true, near = true, close = true, find = true, locate = true,
+}
+local VENDOR_WORDS = {
+  vendor = true, vendors = true, shop = true, shops = true, store = true, stores = true,
+  merchant = true, merchants = true, sell = true, seller = true, junk = true, buy = true, dealer = true,
+}
+local AMMO_WORDS = {
+  ammo = true, ammunition = true, arrow = true, arrows = true, bullet = true, bullets = true,
+  bowyer = true, gunsmith = true, fletcher = true, projectile = true, projectiles = true, shot = true,
+}
+local SPECIALTY_WORDS = {
+  armor = "armor", armour = "armor", armorer = "armor", armourer = "armor", armorsmith = "armor",
+  cloth = "armor", leather = "armor", mail = "armor", plate = "armor", shield = "armor", shields = "armor",
+  goods = "goods", general = "goods", supplies = "goods", supply = "goods",
+  trade = "trade", tradegoods = "trade",
+  reagent = "reagents", reagents = "reagents", alchemy = "reagents", poison = "reagents", poisons = "reagents",
+  food = "food", drink = "food", drinks = "food", water = "food", bread = "food",
+  baker = "food", bakery = "food", butcher = "food", grocer = "food", groceries = "food",
+  bartender = "food", barmaid = "food", provisioner = "food", provisions = "food",
+  refreshments = "food", meat = "food", fish = "food", cheese = "food", fruit = "food", fungus = "food",
+}
+local ARMOR_SUBTYPES = {
+  cloth = "cloth", leather = "leather", mail = "mail", plate = "plate", shield = "shield", shields = "shield",
+}
+
+local AMMO_TITLES = {
+  "gunsmith", "bowyer", "bow merchant", "gun merchant", "ammunition", "ammo", "fletcher",
+  "arrow", "bullet", "projectile",
+}
+local ARMOR_TITLES = {
+  "armor", "armour", "armorer", "armourer", "armorsmith", "shield",
+  "cloth", "leather", "mail", "plate", "outfitter", "haberdasher",
+}
+local GOODS_PRIMARY_TITLES = { "general", "goods", "supplies", "supply" }
+local GOODS_FALLBACK_TITLES = { "trade", "merchant" }
+local TRADE_PRIMARY_TITLES = { "trade" }
+local TRADE_FALLBACK_TITLES = { "supplies", "goods" }
+local REAGENT_TITLES = { "reagent", "alchemy", "alchem", "poison", "herb" }
+local FOOD_TITLES = {
+  "food", "drink", "innkeeper", "bartender", "barmaid", "baker", "butcher", "grocer",
+  "provision", "bread", "meat", "fish", "cheese", "fruit", "pie", "mushroom", "wine", "ale", "waitress", "waiter",
+}
+local VENDOR_FALLBACK_TITLES = { "vendor", "merchant", "supplies", "goods", "shop", "store" }
 local RANKS = { [1] = LocKey("elite"), [2] = LocKey("rare elite"), [3] = LocKey("boss"), [4] = LocKey("rare") }
+
+-- Ordered vocabulary for deterministic fuzzy matching of proximity (len >= 6) and service words (len >= 4).
+local FUZZY_NEAR_LIST = { "nearest", "nearby", "closest", "locate" }
+local FUZZY_SERVICE_LIST = {
+  { "armor", "specialty", "armor" },
+  { "armour", "specialty", "armor" },
+  { "armorer", "specialty", "armor" },
+  { "armorsmith", "specialty", "armor" },
+  { "cloth", "specialty", "armor", "cloth" },
+  { "leather", "specialty", "armor", "leather" },
+  { "plate", "specialty", "armor", "plate" },
+  { "shield", "specialty", "armor", "shield" },
+  { "ammo", "ammo", true },
+  { "ammunition", "ammo", true },
+  { "arrows", "ammo", true },
+  { "bullets", "ammo", true },
+  { "bowyer", "ammo", true },
+  { "gunsmith", "ammo", true },
+  { "fletcher", "ammo", true },
+  { "repair", "kind", "repair" },
+  { "repairs", "kind", "repair" },
+  { "blacksmith", "kind", "repair" },
+  { "smith", "kind", "repair" },
+  { "vendor", "vendor", true },
+  { "shop", "vendor", true },
+  { "store", "vendor", true },
+  { "merchant", "vendor", true },
+  { "goods", "specialty", "goods" },
+  { "general", "specialty", "goods" },
+  { "supplies", "specialty", "goods" },
+  { "trade", "specialty", "trade" },
+  { "reagents", "specialty", "reagents" },
+  { "reagent", "specialty", "reagents" },
+  { "food", "specialty", "food" },
+  { "drink", "specialty", "food" },
+  { "innkeeper", "kind", "inn" },
+  { "hearth", "kind", "inn" },
+  { "flight", "kind", "flight" },
+  { "flightmaster", "kind", "flight" },
+  { "gryphon", "kind", "flight" },
+  { "wyvern", "kind", "flight" },
+  { "bank", "kind", "bank" },
+  { "banker", "kind", "bank" },
+  { "auction", "kind", "auction" },
+  { "auctioneer", "kind", "auction" },
+  { "stable", "kind", "stable" },
+  { "stablemaster", "kind", "stable" },
+  { "battle", "kind", "battle" },
+  { "battlemaster", "kind", "battle" },
+  { "trainer", "kind", "trainer" },
+  { "spirit", "kind", "spirit" },
+  { "healer", "kind", "spirit" },
+}
 
 -- Returns the canonical service kind for an English keyword or alias, or nil.
 function Sources.ServiceKind(word)
   if type(word) ~= "string" then return nil end
   word = lower(word)
   return Sources.SERVICE_KINDS[word] and word or SERVICE_ALIASES[word]
+end
+
+-- Classifies an exact lowercase word into (category, value, subFilter), or nil.
+function Sources.ClassifyWord(word)
+  if type(word) ~= "string" or word == "" then return nil end
+  local w = lower(word)
+  if NEAR_WORDS[w] then return "near", true end
+  if AMMO_WORDS[w] then return "ammo", true end
+  local spec = SPECIALTY_WORDS[w]
+  if spec then return "specialty", spec, ARMOR_SUBTYPES[w] end
+  if VENDOR_WORDS[w] then return "vendor", true end
+  local kind = Sources.ServiceKind(w)
+  if kind then return "kind", kind end
+  return nil
+end
+
+-- Fuzzy-matches a misspelled word (length >= 4) against proximity/service vocabulary; returns category, value, sub, dist.
+function Sources.FuzzyClassifyWord(word, allowNear)
+  if type(word) ~= "string" or #word < 4 then return nil end
+  local w = lower(word)
+  local maxD = fuzzyMax(#w)
+  if allowNear then
+    for i = 1, #FUZZY_NEAR_LIST do
+      local d = Sources.EditDistance(w, FUZZY_NEAR_LIST[i], maxD)
+      if d then return "near", true, nil, d end
+    end
+  end
+  local best, bestD
+  for i = 1, #FUZZY_SERVICE_LIST do
+    local entry = FUZZY_SERVICE_LIST[i]
+    local d = Sources.EditDistance(w, entry[1], maxD)
+    if d and (not bestD or d < bestD) then
+      best, bestD = entry, d
+      if d == 1 then break end
+    end
+  end
+  if best then return best[2], best[3], best[4], bestD end
+  return nil
 end
 
 -- True when the bitmask flag is set on numeric flags (Lua 5.1 bit-free arithmetic).
@@ -360,11 +758,11 @@ local function tableFrom(source)
   return ok and type(value) == "table" and value or nil
 end
 
-local qdbFit, npcIndex, questIndex, ammoIndex, zoneIndex
+local qdbFit, npcIndex, questIndex, ammoIndex, armorIndex, zoneIndex
 
 -- Clears cached QuestieDB and zone indices so they rebuild on the next search.
 function Sources.Forget()
-  qdbFit, npcIndex, questIndex, ammoIndex, zoneIndex = nil, nil, nil, nil, nil
+  qdbFit, npcIndex, questIndex, ammoIndex, armorIndex, zoneIndex = nil, nil, nil, nil, nil, nil
 end
 
 -- Acquires LibQuestieDB through the public contract API, or returns nil and a reason.
@@ -507,8 +905,8 @@ local function buildQuestIndex(lib)
   return out
 end
 
--- Builds the set of NPC IDs that sell projectile items.
-local function buildAmmoIndex(lib)
+-- Builds the set of NPC IDs that sell items of a given WoW item class (e.g., 6 projectile, 4 armor).
+local function buildItemClassVendorIndex(lib, itemClass)
   local out = {}
   local item = lib.Item
   if type(item) ~= "table" or type(item.GetAllIds) ~= "function"
@@ -518,7 +916,7 @@ local function buildAmmoIndex(lib)
   local ids = GS.Call(item.GetAllIds)
   if type(ids) ~= "table" then return out end
   for i = 1, #ids do
-    if GS.Call(item.class, ids[i]) == Sources.PROJECTILE then
+    if GS.Call(item.class, ids[i]) == itemClass then
       local sellers = GS.Call(item.vendors, ids[i])
       if type(sellers) == "table" then
         for _, npcId in ipairs(sellers) do out[npcId] = true end
@@ -587,30 +985,122 @@ local function friendly(e, mine)
   return e.fac ~= nil and (e.fac == "AH" or mine == nil or e.fac == mine)
 end
 
--- Matches one NPC record against a parsed query; returns score (0..3) or nil.
+-- True when lowercase text contains any plain substring from list.
+local function hasAnyTitle(text, list)
+  if type(text) ~= "string" or text == "" then return false end
+  for i = 1, #list do
+    if text:find(list[i], 1, true) then return true end
+  end
+  return false
+end
+
+-- True when NPC e acts as a vendor (VENDOR/REPAIR flag, or title fallback when neither flag bit is exposed).
+local function isVendorNpc(e, masks)
+  local vMask, rMask = masks.VENDOR, masks.REPAIR
+  if (vMask and hasBit(e.flags, vMask)) or (rMask and hasBit(e.flags, rMask)) then
+    return true
+  end
+  if not vMask and not rMask then
+    return hasAnyTitle(e.lsub, VENDOR_FALLBACK_TITLES)
+  end
+  return false
+end
+
+-- Scores one NPC against a parsed query; returns score (0..8), tight, isService or nil.
 local function matchNpc(e, q, mine, masks)
-  local byName = Sources.Score(e.lname, e.lsub, q.words)
-  if not (q.kind or q.ammo or q.ranks) then return byName end
-  local text = e.lsub and (e.lname .. " " .. e.lsub) or e.lname
-  local fits = holds(text, q.rest)
-  if q.kind then
-    local mask = masks[Sources.SERVICE_KINDS[q.kind]]
-    fits = fits and mask ~= nil and hasBit(e.flags, mask) and (e.fac == nil or friendly(e, mine))
-  end
-  if q.ammo then
-    local seller = ammoIndex and ammoIndex[e.id]
-    if not seller and e.lsub then
-      for _, t in ipairs(AMMO_TITLES) do
-        if e.lsub:find(t, 1, true) then seller = true break end
-      end
+  local nameScore, nameTight = Sources.Score(e.lname, e.lsub, q.coreWords or q.words)
+  if q.coreWords and q.coreWords ~= q.words then
+    local s2, t2 = Sources.Score(e.lname, e.lsub, q.words)
+    if s2 and (not nameScore or s2 < nameScore or (s2 == nameScore and t2 < nameTight)) then
+      nameScore, nameTight = s2, t2
     end
-    fits = fits and seller and (e.fac == nil or friendly(e, mine))
   end
-  if q.ranks then
-    fits = fits and q.ranks[e.rank] and not friendly(e, mine)
+
+  if not (q.kind or q.ammo or q.specialty or q.ranks) then
+    return nameScore, nameTight, false
   end
-  if fits then return 1 end
-  return byName
+
+  local text = e.lsub and (e.lname .. " " .. e.lsub) or e.lname
+  local rest = q.serviceRest or q.rest
+  local fits = holds(text, rest)
+  local extraTier = 0
+  local isFriendly = e.fac == nil or friendly(e, mine)
+
+  if fits and q.kind then
+    if q.kind == "vendor" then
+      fits = isVendorNpc(e, masks) and isFriendly
+    else
+      local mask = masks[Sources.SERVICE_KINDS[q.kind]]
+      fits = mask ~= nil and hasBit(e.flags, mask) and isFriendly
+    end
+  end
+
+  if fits and q.ammo then
+    local seller = ammoIndex and ammoIndex[e.id]
+    if not seller and e.lsub then seller = hasAnyTitle(e.lsub, AMMO_TITLES) end
+    fits = seller and isFriendly
+  end
+
+  if fits and q.specialty then
+    local spec = q.specialty
+    if spec == "armor" then
+      local sellsArmor = (armorIndex and armorIndex[e.id]) or false
+      local isShop = isVendorNpc(e, masks) or sellsArmor
+      local hasArmorTitle = hasAnyTitle(e.lsub, ARMOR_TITLES)
+      fits = isFriendly and isShop and (sellsArmor or hasArmorTitle)
+      if fits and q.subFilter then
+        if not (e.lsub and e.lsub:find(q.subFilter, 1, true)) then
+          extraTier = 2
+        end
+      end
+    elseif spec == "goods" then
+      local isShop = isVendorNpc(e, masks)
+      if isFriendly and isShop and hasAnyTitle(e.lsub, GOODS_PRIMARY_TITLES) then
+        fits = true
+      elseif isFriendly and isShop and hasAnyTitle(e.lsub, GOODS_FALLBACK_TITLES) then
+        fits = true
+        extraTier = 2
+      else
+        fits = false
+      end
+    elseif spec == "trade" then
+      local isShop = isVendorNpc(e, masks)
+      if isFriendly and isShop and hasAnyTitle(e.lsub, TRADE_PRIMARY_TITLES) then
+        fits = true
+      elseif isFriendly and isShop and hasAnyTitle(e.lsub, TRADE_FALLBACK_TITLES) then
+        fits = true
+        extraTier = 2
+      else
+        fits = false
+      end
+    elseif spec == "reagents" then
+      fits = isFriendly and isVendorNpc(e, masks) and hasAnyTitle(e.lsub, REAGENT_TITLES)
+    elseif spec == "food" then
+      local isInn = masks.INNKEEPER ~= nil and hasBit(e.flags, masks.INNKEEPER)
+      fits = isFriendly and (isInn or (isVendorNpc(e, masks) and hasAnyTitle(e.lsub, FOOD_TITLES)))
+    end
+  end
+
+  if fits and q.ranks then
+    fits = q.ranks[e.rank] and not friendly(e, mine)
+  end
+
+  if fits then
+    local svcScore, svcTight
+    if q.fuzzyService then
+      svcScore = extraTier > 0 and 8 or 7
+      svcTight = (q.fuzzyDist or 1) * 1000
+    else
+      svcScore = 2 + extraTier
+      svcTight = 0
+    end
+    local isService = (q.kind or q.ammo or q.specialty) ~= nil
+    if not nameScore or svcScore < nameScore or (svcScore == nameScore and svcTight <= (nameTight or 0)) then
+      return svcScore, svcTight, isService
+    end
+    return nameScore, nameTight, isService
+  end
+  return nameScore, nameTight, false
 end
 
 local function npcDetail(e, lib)
@@ -649,12 +1139,19 @@ function Sources.SearchPlaces(q, out)
   local pMap, px, py = GS.PlayerWorld()
   local note
 
+  local pureFilter = q.ranks ~= nil or (not q.fuzzyService and (q.kind or q.ammo or q.specialty) ~= nil and #(q.serviceRest or q.rest) == 0)
+  local words = q.coreWords or q.words
+
   -- 1. Places / Zones (works with or without QuestieDB).
-  if not (q.kind or q.ammo or q.ranks) then
+  if not pureFilter then
     if not zoneIndex then zoneIndex = buildZoneIndex(fit) end
     for i = 1, #zoneIndex do
       local z = zoneIndex[i]
-      local s = Sources.Score(z.lname, nil, q.words)
+      local s, t = Sources.Score(z.lname, nil, words)
+      if q.coreWords and q.coreWords ~= q.words then
+        local s2, t2 = Sources.Score(z.lname, nil, q.words)
+        if s2 and (not s or s2 < s or (s2 == s and t2 < t)) then s, t = s2, t2 end
+      end
       if s ~= nil then
         local pt, here, dist = resolveBestPoint({ z }, pMap, px, py)
         out[#out + 1] = {
@@ -665,7 +1162,7 @@ function Sources.SearchPlaces(q, out)
           uiMap = pt.uiMap, u = pt.u, v = pt.v,
           map = pt.map, x = pt.x, y = pt.y,
           here = here, dist = dist, spawns = 1,
-          score = s, priority = 2,
+          score = s, tight = t or 0, priority = 2,
         }
       end
     end
@@ -684,17 +1181,19 @@ function Sources.SearchPlaces(q, out)
 
   -- 2. NPCs & Services.
   if not npcIndex then npcIndex = buildNpcIndex(lib) end
-  if q.ammo and not ammoIndex then ammoIndex = buildAmmoIndex(lib) end
+  if q.ammo and not ammoIndex then ammoIndex = buildItemClassVendorIndex(lib, Sources.PROJECTILE) end
+  if q.specialty == "armor" and not armorIndex then armorIndex = buildItemClassVendorIndex(lib, Sources.ARMOR) end
 
   local npcHits = {}
   for i = 1, #npcIndex do
     local e = npcIndex[i]
-    local s = matchNpc(e, q, mine, masks)
-    if s ~= nil then npcHits[#npcHits + 1] = { e = e, score = s } end
-    if i % 400 == 0 then GS.Slice() end
+    local s, t, isSvc = matchNpc(e, q, mine, masks)
+    if s ~= nil then npcHits[#npcHits + 1] = { e = e, score = s, tight = t or 0, isSvc = isSvc } end
+    if i % 200 == 0 then GS.Slice() end
   end
   table.sort(npcHits, function(a, b)
     if a.score ~= b.score then return a.score < b.score end
+    if a.tight ~= b.tight then return a.tight < b.tight end
     return a.e.id < b.e.id
   end)
   if #npcHits > Sources.MAX_PLACED then note = L["Too many matches; type more to narrow."] end
@@ -705,45 +1204,53 @@ function Sources.SearchPlaces(q, out)
     local pts = spawnPoints(fit, GS.Call(lib.Npc.spawns, h.e.id))
     if #pts > 0 then
       local pt, here, dist = resolveBestPoint(pts, pMap, px, py)
-      local isService = (q.kind or q.ammo) ~= nil
+      local isService = h.isSvc == true
       out[#out + 1] = {
         kind = isService and "service" or "npc",
         tag = isService and LocKey("Service") or LocKey("NPC"),
         name = h.e.name,
         detail = npcDetail(h.e, lib),
+        npcId = h.e.id,
+        npcName = h.e.name,
         uiMap = pt.uiMap, u = pt.u, v = pt.v,
         map = pt.map, x = pt.x, y = pt.y,
         here = here, dist = dist, spawns = #pts,
-        score = h.score, priority = 2,
+        score = h.score, tight = h.tight, priority = 2,
       }
     end
     if i % 15 == 0 then GS.Slice() end
   end
 
   -- 3. Quests (when not filtering solely by service/ammo/rank).
-  if not (q.kind or q.ammo or q.ranks) and type(lib.Quest) == "table" then
+  if not pureFilter and type(lib.Quest) == "table" then
     if not questIndex then questIndex = buildQuestIndex(lib) end
     local qHits = {}
     for i = 1, #questIndex do
       local qe = questIndex[i]
-      local s = Sources.Score(qe.lname, nil, q.words)
-      if s ~= nil then qHits[#qHits + 1] = { q = qe, score = s } end
-      if i % 400 == 0 then GS.Slice() end
+      local s, t = Sources.Score(qe.lname, nil, words)
+      if q.coreWords and q.coreWords ~= q.words then
+        local s2, t2 = Sources.Score(qe.lname, nil, q.words)
+        if s2 and (not s or s2 < s or (s2 == s and t2 < t)) then s, t = s2, t2 end
+      end
+      if s ~= nil then qHits[#qHits + 1] = { q = qe, score = s, tight = t or 0 } end
+      if i % 200 == 0 then GS.Slice() end
     end
     table.sort(qHits, function(a, b)
       if a.score ~= b.score then return a.score < b.score end
+      if a.tight ~= b.tight then return a.tight < b.tight end
       return a.q.id < b.q.id
     end)
     local qLimit = min(#qHits, 40)
     for i = 1, qLimit do
       local h = qHits[i]
       local starters = GS.Call(lib.Quest.startedBy, h.q.id)
-      local pts, giverName = nil, nil
+      local pts, giverName, giverNpcId = nil, nil, nil
       if type(starters) == "table" then
         if type(starters[1]) == "table" and starters[1][1] then
           local npcId = starters[1][1]
           pts = spawnPoints(fit, GS.Call(lib.Npc.spawns, npcId))
           giverName = GS.SafeStr(GS.Call(lib.Npc.name, npcId))
+          giverNpcId = npcId
         elseif type(starters[2]) == "table" and starters[2][1] and type(lib.Object) == "table" then
           local objId = starters[2][1]
           pts = spawnPoints(fit, GS.Call(lib.Object.spawns, objId))
@@ -760,10 +1267,12 @@ function Sources.SearchPlaces(q, out)
           tag = LocKey("Quest"),
           name = h.q.name,
           detail = table.concat(parts, ", "),
+          npcId = giverNpcId,
+          npcName = giverNpcId and giverName or nil,
           uiMap = pt.uiMap, u = pt.u, v = pt.v,
           map = pt.map, x = pt.x, y = pt.y,
           here = here, dist = dist, spawns = #pts,
-          score = h.score, priority = 2,
+          score = h.score, tight = h.tight, priority = 2,
         }
       end
       if i % 10 == 0 then GS.Slice() end
@@ -793,7 +1302,17 @@ function Sources.NavigateTo(row)
       if okW and GS.SafeNum(wm) and GS.GoodXY(wx, wy) then map, x, y = wm, wx, wy end
     end
     if GS.SafeNum(map) and GS.GoodXY(x, y) then
-      local ok, routed, err = pcall(api.Go, { map = map, x = x, y = y })
+      local dest = { map = map, x = x, y = y }
+      if type(row.name) == "string" and row.name ~= "" then
+        dest.title = row.name
+      end
+      if type(row.npcId) == "number" and row.npcId > 0 and row.npcId == floor(row.npcId) then
+        dest.npcId = row.npcId
+      end
+      if type(row.npcName) == "string" and row.npcName ~= "" then
+        dest.npcName = row.npcName
+      end
+      local ok, routed, err = pcall(api.Go, dest)
       if ok and routed then
         GS.Print(format(L["Routing to %s via Grand Navigator."], row.name))
         return true, "navigator"
