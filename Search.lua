@@ -39,7 +39,7 @@ end
 -- Placeholder hint shown while the search box is empty.
 function Search.Hint()
   local s = GS.DB().sources
-  if not (s.commands or s.settings or s.places) then
+  if not (s.commands or s.settings or s.toggles or s.cvars or s.places) then
     return L["All search sources are turned off in settings."]
   end
   return format(L["Search /commands, addon settings, NPCs, quests or %s"], "repair, trainer, rare")
@@ -151,7 +151,7 @@ local function finalize(found, note)
   local rows, seen, total = {}, {}, 0
   for i = 1, #found do
     local r = found[i]
-    local key = r.kind .. "|" .. lower(r.name) .. "|" .. lower(r.detail or "")
+    local key = r.kind .. "|" .. (r.dedupKey or (lower(r.name) .. "|" .. lower(r.detail or "")))
     if not seen[key] then
       seen[key] = true
       total = total + 1
@@ -183,7 +183,7 @@ function Search.Query(text, done)
   end
 
   local enabled = GS.DB().sources
-  if not (enabled.commands or enabled.settings or enabled.places) then
+  if not (enabled.commands or enabled.settings or enabled.toggles or enabled.cvars or enabled.places) then
     done({ rows = {}, total = 0, note = Search.Hint() })
     return
   end
@@ -201,6 +201,8 @@ function Search.Query(text, done)
     local found, note = {}, nil
     if enabled.commands then Sources.SearchCommands(q, found) end
     if enabled.settings then Sources.SearchSettings(q, found) end
+    if enabled.toggles then Sources.SearchToggles(q, found) end
+    if enabled.cvars then Sources.SearchCVars(q, found) end
     if enabled.places then note = Sources.SearchPlaces(q, found) end
     return finalize(found, note)
   end, function(ok, res)
@@ -221,5 +223,7 @@ function Search.Execute(row)
   if type(row) ~= "table" then return false, "no_result" end
   if row.kind == "command" then return Sources.RunCommand(row) end
   if row.kind == "settings" then return Sources.OpenSettingsPage(row) end
+  if row.kind == "toggle" then return Sources.ToggleSetting(row) end
+  if row.kind == "cvar" then return Sources.ToggleCVar(row) end
   return Sources.NavigateTo(row)
 end

@@ -3,7 +3,7 @@ local _, ns = ...
 -- Themed Spotlight search bar: keyboard navigation, mouse hover/click, debounced typing and live ThemeKit styling.
 local GS = GrandSpotlight
 local L, Search, Kit = GS.L, GS.Search, GS.ThemeKit
-local floor, format = math.floor, string.format
+local floor, format, sin, cos, min, max = math.floor, string.format, math.sin, math.cos, math.min, math.max
 
 local SCAN_OPTS = { inset = 1, layer = "BACKGROUND", sublevel = 1, autoResize = true }
 local CORNER_OPTS = { size = 8, thickness = 1.5, inset = 3, alpha = 0.85, layer = "OVERLAY", sublevel = 2 }
@@ -20,6 +20,97 @@ GS.UI = UI
 
 local ui
 local pending = 0
+
+-- Zero-allocation typing micro-shake state (snaps cleanly back to exact resting anchor when done or hidden).
+local SHAKE_DUR = 0.14
+local SHAKE_FREQ_X = 12.5663706
+local SHAKE_FREQ_Y = 6.2831853
+local shakeFrame
+local shakeActive = false
+local shakeTime = 0
+local shakeAmp = 0
+local shakeDir = 1
+local hasRest = false
+local restPt, restRel, restRelPt, restX, restY
+
+-- Captures the bar's resting anchor point while it is not mid-shake.
+local function captureRest()
+  if not ui or type(ui.frame.GetPoint) ~= "function" then return false end
+  local ok, pt, rel, rpt, x, y = pcall(ui.frame.GetPoint, ui.frame, 1)
+  if ok and type(pt) == "string" and GS.SafeNum(x) and GS.SafeNum(y) then
+    restPt, restRel, restRelPt, restX, restY = pt, rel, rpt, x, y
+    hasRest = true
+    return true
+  end
+  return false
+end
+
+-- Positions the bar at its resting anchor plus a transient (ox, oy) pixel offset (zero allocations).
+local function applyShakeOffset(ox, oy)
+  if not (ui and hasRest) then return end
+  ui.frame:ClearAllPoints()
+  if restRel ~= nil then
+    ui.frame:SetPoint(restPt, restRel, restRelPt, restX + ox, restY + oy)
+  else
+    ui.frame:SetPoint(restPt, UIParent, restRelPt or restPt, restX + ox, restY + oy)
+  end
+end
+
+-- Immediately stops any active typing micro-shake and restores the exact resting anchor.
+function UI.StopShake()
+  if shakeActive and hasRest then
+    applyShakeOffset(0, 0)
+  end
+  shakeActive = false
+  shakeTime = 0
+  shakeAmp = 0
+  if shakeFrame then shakeFrame:Hide() end
+end
+
+-- True while the typing micro-shake animation is currently running.
+function UI.IsShaking()
+  return shakeActive
+end
+
+-- Per-frame damped oscillation update for typing micro-shake (zero allocations, hides itself at rest).
+local function stepShake(_, dt)
+  if not shakeActive or not ui or not ui.frame:IsShown() then
+    UI.StopShake()
+    return
+  end
+  dt = GS.SafeNum(dt) or 0
+  if dt <= 0 then return end
+  shakeTime = shakeTime + dt
+  local prog = shakeTime / SHAKE_DUR
+  if prog >= 1 then
+    UI.StopShake()
+    return
+  end
+  local decay = (1 - prog) * (1 - prog)
+  local ox = shakeDir * shakeAmp * decay * cos(prog * SHAKE_FREQ_X)
+  local oy = -0.6 * shakeAmp * decay * sin(prog * SHAKE_FREQ_Y)
+  applyShakeOffset(ox, oy)
+end
+
+-- Triggers a subtle bounded 1-2 px typing micro-shake and shakes accumulated weather snow off the bar.
+function UI.TriggerShake(strength)
+  if not (ui and ui.frame:IsShown()) then return false end
+  if not GS.DB().typingShake then return false end
+  if not shakeActive then
+    if not captureRest() then return false end
+    shakeActive = true
+  end
+  shakeDir = -shakeDir
+  shakeTime = 0
+  shakeAmp = min(2.0, max(1.3, shakeAmp * 0.5 + 1.4))
+  applyShakeOffset(shakeDir * shakeAmp, -0.4 * shakeAmp)
+  if shakeFrame then shakeFrame:Show() end
+  if Kit and type(Kit.ShakeWeatherBox) == "function" then
+    local s = GS.SafeNum(strength) or min(2.0, max(0.1, 0.55 + shakeAmp * 0.25))
+    Kit.ShakeWeatherBox("spotlight", s)
+  end
+  return true
+end
 
 local function makeText(parent, template, point, x, y, width, justify)
   local s = parent:CreateFontString(nil, "OVERLAY", template)
@@ -160,6 +251,7 @@ end
 function UI.Close()
   pending = pending + 1
   Search.Cancel()
+  UI.StopShake()
   if ui then
     ui.box:ClearFocus()
     ui.frame:Hide()
@@ -185,8 +277,19 @@ local function build()
   f:SetMovable(true)
   f:SetClampedToScreen(true)
   f:RegisterForDrag("LeftButton")
-  f:SetScript("OnDragStart", f.StartMoving)
-  f:SetScript("OnDragStop", f.StopMovingOrSizing)
+  f:SetScript("OnDragStart", function(self)
+    UI.StopShake()
+    self:StartMoving()
+  end)
+  f:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    hasRest = false
+  end)
+  f:SetScript("OnHide", UI.StopShake)
+
+  shakeFrame = CreateFrame("Frame", nil, f)
+  shakeFrame:Hide()
+  shakeFrame:SetScript("OnUpdate", stepShake)
 
   local back = f:CreateTexture(nil, "BACKGROUND")
   back:SetAllPoints()
@@ -223,7 +326,8 @@ local function build()
   local placeholder = makeText(f, "GameFontHighlight", "TOPLEFT", 14, -12, UI.WIDTH - 28, "LEFT")
   GS.LocText(placeholder, "Type to search...")
 
-  box:SetScript("OnTextChanged", GS.Guard("spotlight text", function(self)
+  box:SetScript("OnTextChanged", GS.Guard("spotlight text", function(self, isUserInput)
+    if isUserInput then UI.TriggerShake() end
     UI.Type(self:GetText())
   end))
   box:SetScript("OnEnterPressed", GS.Guard("spotlight enter", function() UI.Pick() end))
@@ -273,6 +377,9 @@ local function build()
     divider = divider,
   }
   UI.frame = f
+  if Kit and type(Kit.RegisterWeatherBox) == "function" then
+    Kit.RegisterWeatherBox("spotlight", f, { insetX = 2, topOffset = 0, priority = 100 })
+  end
 end
 
 -- Opens the Spotlight bar, optionally pre-filled with words.
@@ -281,6 +388,7 @@ function UI.Open(words)
     if not CreateFrame then return false end
     build()
   end
+  UI.StopShake()
   UI.Skin()
   UI.results = {}
   UI.note = Search.Hint()

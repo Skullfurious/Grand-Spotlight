@@ -3,8 +3,10 @@ local _, ns = ...
 -- Searchable sources and actions for Grand Spotlight:
 --   1. Installed addon slash commands (SlashCmdList + SLASH_* globals)
 --   2. Addon settings pages (Grand Minimap Hub + Blizzard Settings / Interface Options)
---   3. NPCs, quests, services and places (optional QuestieDB via LibQuestieDB + Blizzard C_Map)
---   4. Location navigation via GrandNavigatorAPI (version 1) or standalone Blizzard map pin fallback.
+--   3. Registered Grand addon boolean setting toggles (GrandThemeLink.settings)
+--   4. Curated safe WoW interface CVars (C_CVar / GetCVar + SetCVar)
+--   5. NPCs, quests, services and places (optional QuestieDB via LibQuestieDB + Blizzard C_Map)
+--   6. Location navigation via GrandNavigatorAPI (version 1) or standalone Blizzard map pin fallback.
 local GS = GrandSpotlight
 local L, LocKey, Kit = GS.L, GS.LocKey, GS.ThemeKit
 local sqrt, floor, lower, format, min, abs, byte = math.sqrt, math.floor, string.lower, string.format, math.min, math.abs, string.byte
@@ -577,7 +579,275 @@ function Sources.OpenSettingsPage(row)
   return false, "unavailable"
 end
 
--- Source 3: QuestieDB NPCs, quests, services & Blizzard map places ---------------------------------------------------
+-- Source 3: Registered Grand addon boolean setting toggles -----------------------------------------------------------
+
+local TOGGLE_QUALIFIERS = {
+  setting = true, settings = true, toggle = true, toggles = true, option = true, options = true,
+}
+
+-- Returns a word list with qualifier tokens removed when at least one qualifier and one other word are present.
+local function stripQualifiers(words, qualSet, extraQual)
+  if type(words) ~= "table" or #words < 2 then return nil end
+  local kept, removed = {}, false
+  for i = 1, #words do
+    local w = words[i]
+    if qualSet[w] or (extraQual and w == extraQual) then
+      removed = true
+    else
+      kept[#kept + 1] = w
+    end
+  end
+  if removed and #kept > 0 then return kept end
+  return nil
+end
+
+-- Splits a CamelCase addon key into lowercase space-separated words for search matching.
+local function spaceCamel(s)
+  if type(s) ~= "string" or s == "" then return "" end
+  return lower(s:gsub("(%l)(%u)", "%1 %2"):gsub("(%u+)(%u%l)", "%1 %2"))
+end
+
+-- Scores a candidate across primary word list, full query words, and qualifier-stripped words; returns best tier, tight.
+local function scoreWithQualifiers(primary, sub, aliases, q, stripped)
+  local words = q.coreWords or q.words
+  local s, t = Sources.Score(primary, sub, words, aliases)
+  if q.coreWords and q.coreWords ~= q.words then
+    local s2, t2 = Sources.Score(primary, sub, q.words, aliases)
+    if s2 and (not s or s2 < s or (s2 == s and t2 < t)) then s, t = s2, t2 end
+  end
+  if stripped then
+    local s3, t3 = Sources.Score(primary, sub, stripped, aliases)
+    if s3 and (not s or s3 < s or (s3 == s and t3 < t)) then s, t = s3, t3 end
+  end
+  return s, t
+end
+
+-- Dynamically searches registered Grand addon boolean toggles from GrandThemeLink.settings and appends rows to out.
+function Sources.SearchToggles(q, out)
+  if q.slash or not (Kit and type(Kit.ListSettings) == "function") then return end
+  local okList, entries = pcall(Kit.ListSettings)
+  if not okList or type(entries) ~= "table" then return end
+  local tagWord = lower(L["Setting"])
+  local stripped = stripQualifiers(q.words, TOGGLE_QUALIFIERS, tagWord)
+  local onTag = "[" .. L["ON"] .. "]"
+  local offTag = "[" .. L["OFF"] .. "]"
+  for i = 1, #entries do
+    local e = entries[i]
+    if type(e) == "table" and type(e.get) == "function" and type(e.set) == "function" then
+      local okVal, val = pcall(e.get)
+      if okVal and not GS.IsSecret(val) then
+        local isOn = val and true or false
+        local label = GS.SafeStr(e.label) or GS.SafeStr(e.id) or ""
+        local addon = GS.SafeStr(e.addon) or ""
+        local id = GS.SafeStr(e.id) or ""
+        local kw = GS.SafeStr(e.keywords) or ""
+        local llabel = lower(label)
+        local laddon = lower(addon)
+        local saddon = spaceCamel(addon)
+        local lid = lower(id)
+        local aliases = { lid }
+        if laddon ~= "" then aliases[#aliases + 1] = laddon end
+        if saddon ~= "" and saddon ~= laddon then aliases[#aliases + 1] = saddon end
+        local sub = saddon .. (kw ~= "" and (" " .. lower(kw)) or "") .. " setting settings toggle option " .. tagWord
+        local s, t = scoreWithQualifiers(llabel, sub, aliases, q, stripped)
+        if s ~= nil then
+          out[#out + 1] = {
+            kind = "toggle",
+            tag = LocKey("Setting"),
+            name = label,
+            detail = addon,
+            where = isOn and onTag or offTag,
+            dedupKey = id ~= "" and id or nil,
+            entry = e,
+            score = s,
+            tight = t or 0,
+            priority = 1,
+          }
+        end
+      end
+    end
+  end
+end
+
+-- Toggles a registered Grand addon boolean setting safely via pcall, enforcing combatSafe during combat lockdown.
+function Sources.ToggleSetting(row)
+  local e = type(row) == "table" and row.entry
+  if type(e) ~= "table" or type(e.get) ~= "function" or type(e.set) ~= "function" then
+    GS.Print(L["That setting is no longer available."])
+    return false, "missing"
+  end
+  local label = GS.SafeStr(e.label) or GS.SafeStr(row.name) or ""
+  if e.combatSafe == false and GS.Call(_G.InCombatLockdown) then
+    GS.Print(format(L["Cannot change %s during combat."], label))
+    return false, "combat"
+  end
+  local okGet, cur = pcall(e.get)
+  if not okGet or GS.IsSecret(cur) then
+    GS.Print(format(L["Could not change %s: %s"], label, tostring(cur)))
+    return false, "read_failed"
+  end
+  local nextVal = not (cur and true or false)
+  local okSet, errSet = pcall(e.set, nextVal)
+  if not okSet then
+    GS.Print(format(L["Could not change %s: %s"], label, tostring(errSet)))
+    return false, errSet
+  end
+  local okAfter, afterVal = pcall(e.get)
+  local finalVal = (okAfter and not GS.IsSecret(afterVal)) and (afterVal and true or false) or nextVal
+  GS.Print(format(L["%s is now %s."], label, finalVal and L["ON"] or L["OFF"]))
+  return true, "toggle"
+end
+
+-- Source 4: Curated WoW Interface CVars ------------------------------------------------------------------------------
+
+local CVAR_QUALIFIERS = {
+  cvar = true, cvars = true, interface = true, toggle = true, toggles = true,
+}
+
+-- Curated allowlist of safe, useful boolean WoW Forever / Classic interface CVars.
+local CVAR_ALLOWLIST = {
+  { name = "autoLootDefault", label = LocKey("Auto Loot"), combatSafe = true,
+    keywords = "auto loot looting pickup corpse" },
+  { name = "Sound_EnableAllSound", label = LocKey("Master Sound"), combatSafe = true,
+    keywords = "sound audio master mute volume" },
+  { name = "Sound_EnableMusic", label = LocKey("Music"), combatSafe = true,
+    keywords = "sound audio music soundtrack bgm" },
+  { name = "Sound_EnableAmbience", label = LocKey("Ambience"), combatSafe = true,
+    keywords = "sound audio ambience ambient environment" },
+  { name = "Sound_EnableDialog", label = LocKey("Dialog Sound"), combatSafe = true,
+    keywords = "sound audio dialog dialogue voice speech" },
+  { name = "Sound_EnableSoundWhenGameIsInBG", label = LocKey("Sound in Background"), combatSafe = true,
+    keywords = "sound audio background tabbed alt tab unfocused" },
+  { name = "nameplateShowEnemies", label = LocKey("Enemy Nameplates"), combatSafe = false,
+    keywords = "nameplate nameplates enemy enemies hostile bars" },
+  { name = "nameplateShowFriends", label = LocKey("Friendly Nameplates"), combatSafe = false,
+    keywords = "nameplate nameplates friendly friend allies bars" },
+  { name = "nameplateShowAll", label = LocKey("Always Show Nameplates"), combatSafe = false,
+    keywords = "nameplate nameplates all always show bars" },
+  { name = "enableFloatingCombatText", label = LocKey("Floating Combat Text"), combatSafe = true,
+    keywords = "combat text floating fct damage healing numbers" },
+  { name = "autoSelfCast", label = LocKey("Auto Self Cast"), combatSafe = true,
+    keywords = "self cast auto spell targeting" },
+  { name = "instantQuestText", label = LocKey("Instant Quest Text"), combatSafe = true,
+    keywords = "quest text instant fast scrolling" },
+  { name = "lockActionBars", label = LocKey("Lock Action Bars"), combatSafe = false,
+    keywords = "action bar bars lock locked hotbar" },
+  { name = "alwaysShowActionBars", label = LocKey("Always Show Action Bars"), combatSafe = false,
+    keywords = "action bar bars always show grid hotbar" },
+  { name = "cameraWaterCollision", label = LocKey("Camera Water Collision"), combatSafe = true,
+    keywords = "camera water collision swim surface" },
+  { name = "showHelm", label = LocKey("Show Helm"), combatSafe = true,
+    keywords = "helm helmet head gear appearance" },
+  { name = "showCloak", label = LocKey("Show Cloak"), combatSafe = true,
+    keywords = "cloak cape back gear appearance" },
+}
+
+-- Reads a CVar value string via C_CVar.GetCVar or global GetCVar safely; returns value string and API source, or nil.
+local function readCVar(name)
+  local api = _G.C_CVar
+  if type(api) == "table" and type(api.GetCVar) == "function" then
+    local ok, v = pcall(api.GetCVar, name)
+    if ok and not GS.IsSecret(v) and v ~= nil then
+      return tostring(v), "C_CVar"
+    end
+  end
+  if type(_G.GetCVar) == "function" then
+    local ok, v = pcall(_G.GetCVar, name)
+    if ok and not GS.IsSecret(v) and v ~= nil then
+      return tostring(v), "global"
+    end
+  end
+  return nil, nil
+end
+
+-- Writes a CVar string value via the matching API safely inside pcall.
+local function writeCVar(name, value, source)
+  local api = _G.C_CVar
+  if source == "C_CVar" and type(api) == "table" and type(api.SetCVar) == "function" then
+    return pcall(api.SetCVar, name, value)
+  end
+  if source == "global" and type(_G.SetCVar) == "function" then
+    return pcall(_G.SetCVar, name, value)
+  end
+  if type(api) == "table" and type(api.SetCVar) == "function" then
+    return pcall(api.SetCVar, name, value)
+  end
+  if type(_G.SetCVar) == "function" then
+    return pcall(_G.SetCVar, name, value)
+  end
+  return false, "no_cvar_api"
+end
+
+-- True when a CVar string value represents an enabled boolean state.
+local function cvarIsOn(raw)
+  return raw == "1" or lower(raw) == "true"
+end
+
+-- Searches available allowlisted interface CVars (skipping any nil on this client) and appends matching rows to out.
+function Sources.SearchCVars(q, out)
+  if q.slash then return end
+  local tagWord = lower(L["CVar"])
+  local stripped = stripQualifiers(q.words, CVAR_QUALIFIERS, tagWord)
+  local onTag = "[" .. L["ON"] .. "]"
+  local offTag = "[" .. L["OFF"] .. "]"
+  for i = 1, #CVAR_ALLOWLIST do
+    local c = CVAR_ALLOWLIST[i]
+    local raw, src = readCVar(c.name)
+    if raw ~= nil then
+      local label = L[c.label]
+      local llabel = lower(label)
+      local lname = lower(c.name)
+      local aliases = { lname }
+      local sub = lname .. " " .. c.keywords .. " cvar cvars interface toggle " .. tagWord
+      local s, t = scoreWithQualifiers(llabel, sub, aliases, q, stripped)
+      if s ~= nil then
+        out[#out + 1] = {
+          kind = "cvar",
+          tag = LocKey("CVar"),
+          name = label,
+          detail = c.name,
+          where = cvarIsOn(raw) and onTag or offTag,
+          dedupKey = c.name,
+          cvar = c.name,
+          combatSafe = c.combatSafe,
+          cvarSource = src,
+          score = s,
+          tight = t or 0,
+          priority = 1,
+        }
+      end
+    end
+  end
+end
+
+-- Toggles a curated boolean interface CVar safely via pcall, enforcing combatSafe during combat lockdown.
+function Sources.ToggleCVar(row)
+  if type(row) ~= "table" or type(row.cvar) ~= "string" then
+    GS.Print(L["That CVar is no longer available."])
+    return false, "missing"
+  end
+  if row.combatSafe == false and GS.Call(_G.InCombatLockdown) then
+    GS.Print(format(L["Cannot change %s during combat."], row.name))
+    return false, "combat"
+  end
+  local raw, src = readCVar(row.cvar)
+  if raw == nil then
+    GS.Print(format(L["CVar %s is not available on this client."], row.cvar))
+    return false, "missing"
+  end
+  local nextVal = not cvarIsOn(raw)
+  local okSet, errSet = writeCVar(row.cvar, nextVal and "1" or "0", src or row.cvarSource)
+  if not okSet then
+    GS.Print(format(L["Could not change %s: %s"], row.name, tostring(errSet)))
+    return false, errSet
+  end
+  local afterRaw = readCVar(row.cvar)
+  local finalVal = afterRaw ~= nil and cvarIsOn(afterRaw) or nextVal
+  GS.Print(format(L["%s is now %s."], row.name, finalVal and L["ON"] or L["OFF"]))
+  return true, "cvar"
+end
+
+-- Source 5: QuestieDB NPCs, quests, services & Blizzard map places ---------------------------------------------------
 
 Sources.SERVICE_KINDS = {
   repair = "REPAIR", inn = "INNKEEPER", flight = "FLIGHT_MASTER", bank = "BANKER", auction = "AUCTIONEER",

@@ -257,9 +257,9 @@ function GS.RegisterSettings()
   end
 
   -- Appearance section
-  Header(panel, "Appearance", 16, -106, W)
-  Label(panel, "Theme", 16, -142)
-  local themeDrop = Dropdown(panel, 130, -138, 220, function()
+  Header(panel, "Appearance", 16, -104, W)
+  Label(panel, "Theme", 16, -138)
+  local themeDrop = Dropdown(panel, 130, -134, 220, function()
     return Kit.Label(GS.DB().theme)
   end, function()
     local cur, out = GS.DB().theme, {}
@@ -272,40 +272,56 @@ function GS.RegisterSettings()
   end)
   Tip(themeDrop, "Theme", "Colors and font used by the Grand Spotlight bar.")
 
-  local createBtn = Button(panel, "Create Themes", 362, -138, 150, function()
+  local createBtn = Button(panel, "Create Themes", 362, -134, 150, function()
     Kit.OpenCreator(GS.DB().theme)
   end)
   Tip(createBtn, "Create Themes", Kit.CreateHelp)
 
-  local matchCheck = Check(panel, "Match All Grand Addons", 16, -172, Kit.Linked, function(on)
+  local matchCheck = Check(panel, "Match All Grand Addons", 16, -166, Kit.Linked, function(on)
     Kit.SetLinked(on)
   end)
   Tip(matchCheck, "Match All Grand Addons", Kit.LinkHelp)
 
-  local hubCheck = Check(panel, "Grand Minimap Button", 16, -200, Kit.HubShown, function(on)
+  local hubCheck = Check(panel, "Grand Minimap Button", 16, -192, Kit.HubShown, function(on)
     Kit.SetHubShown(on)
   end)
   Tip(hubCheck, "Grand Minimap Button", Kit.HubHelp)
 
+  local shakeCheck = Check(panel, "Typing Shake", 16, -218, function() return GS.DB().typingShake end, function(v)
+    GS.DB().typingShake = v
+    if not v and GS.UI and GS.UI.StopShake then GS.UI.StopShake() end
+  end)
+  Tip(shakeCheck, "Typing Shake", "Subtle micro-shake when typing in Spotlight, also shaking accumulated snow off the bar.")
+
   -- Search Sources section
-  Header(panel, "Search Sources", 16, -240, W)
-  local cmdCheck = Check(panel, "Slash Commands", 16, -274, function() return GS.DB().sources.commands end, function(v)
+  Header(panel, "Search Sources", 16, -254, W)
+  local cmdCheck = Check(panel, "Slash Commands", 16, -286, function() return GS.DB().sources.commands end, function(v)
     GS.DB().sources.commands = v
   end)
   Tip(cmdCheck, "Slash Commands", "Search installed addon slash commands and aliases, and run them from Spotlight.")
 
-  local setCheck = Check(panel, "Addon Settings Pages", 16, -302, function() return GS.DB().sources.settings end, function(v)
+  local setCheck = Check(panel, "Addon Settings Pages", 16, -312, function() return GS.DB().sources.settings end, function(v)
     GS.DB().sources.settings = v
   end)
   Tip(setCheck, "Addon Settings Pages", "Jump directly to installed Grand addons and Blizzard AddOn options pages.")
 
-  local placeCheck = Check(panel, "NPCs, Quests, Services & Places", 16, -330, function() return GS.DB().sources.places end, function(v)
+  local togCheck = Check(panel, "Grand Addon Toggles", 16, -338, function() return GS.DB().sources.toggles end, function(v)
+    GS.DB().sources.toggles = v
+  end)
+  Tip(togCheck, "Grand Addon Toggles", "Search and toggle settings registered by installed Grand addons directly from Spotlight.")
+
+  local cvarCheck = Check(panel, "Interface CVars", 16, -364, function() return GS.DB().sources.cvars end, function(v)
+    GS.DB().sources.cvars = v
+  end)
+  Tip(cvarCheck, "Interface CVars", "Search and toggle common World of Warcraft interface CVars directly from Spotlight.")
+
+  local placeCheck = Check(panel, "NPCs, Quests, Services & Places", 16, -390, function() return GS.DB().sources.places end, function(v)
     GS.DB().sources.places = v
   end)
   Tip(placeCheck, "NPCs, Quests, Services & Places", "Search zones via Blizzard maps, plus NPCs, quests and services when QuestieDB is installed. Routes via Grand Navigator or sets a Blizzard map pin.")
 
   local statusLine = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  statusLine:SetPoint("TOPLEFT", 16, -360)
+  statusLine:SetPoint("TOPLEFT", 16, -418)
   statusLine:SetWidth(W)
   statusLine:SetJustifyH("LEFT")
   statusLine:SetTextColor(0.75, 0.75, 0.75)
@@ -317,9 +333,9 @@ function GS.RegisterSettings()
   end
 
   -- Language section
-  Header(panel, "Language", 16, -394, W)
-  Label(panel, "Language", 16, -430)
-  local langDrop = Dropdown(panel, 130, -426, 220, GS.LanguageLabel, function()
+  Header(panel, "Language", 16, -448, W)
+  Label(panel, "Language", 16, -482)
+  local langDrop = Dropdown(panel, 130, -478, 220, GS.LanguageLabel, function()
     local cur = GS.DB().language or "auto"
     local out = GS.LanguageList()
     for _, item in ipairs(out) do item.selected = item.value == cur end
@@ -330,12 +346,12 @@ function GS.RegisterSettings()
   Tip(langDrop, "Language", "Language of Grand Spotlight's interface. Applies immediately without reloading.")
 
   -- Actions
-  local openBtn = Button(panel, "Open Spotlight", 16, -474, 150, function()
+  local openBtn = Button(panel, "Open Spotlight", 16, -518, 150, function()
     if GS.UI and GS.UI.Open then GS.UI.Open() end
   end)
   Tip(openBtn, "Open Spotlight", "Opens the Grand Spotlight search bar now.")
 
-  local resetBtn = Button(panel, "Reset Settings", 178, -474, 150, function()
+  local resetBtn = Button(panel, "Reset Settings", 178, -518, 150, function()
     GS.Reset()
   end)
   Tip(resetBtn, "Reset Settings", "Resets Grand Spotlight settings to defaults while keeping your shared theme and minimap button.")

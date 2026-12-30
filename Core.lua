@@ -145,10 +145,13 @@ local DEFAULTS = {
   theme = Kit.DEFAULT,
   language = "auto",
   maxRows = 8,
+  typingShake = true,
 }
 local DEFAULT_SOURCES = {
   commands = true,
   settings = true,
+  toggles = true,
+  cvars = true,
   places = true,
 }
 
@@ -172,7 +175,9 @@ function GS.Reset()
   local db = GS.DB()
   db.theme = Kit.DEFAULT
   db.maxRows = DEFAULTS.maxRows
+  db.typingShake = DEFAULTS.typingShake
   for k, v in pairs(DEFAULT_SOURCES) do db.sources[k] = v end
+  if GS.UI and GS.UI.StopShake then GS.UI.StopShake() end
   Kit.Rejoin()
   GS.ApplyTheme(true)
   if GS.RefreshSettings then GS.RefreshSettings() end
@@ -331,9 +336,11 @@ local function DebugStatus()
   local navOk = type(navApi) == "table" and navApi.version == 1
   local qdbOk = GS.Sources and GS.Sources.QuestieFit and (GS.Sources.QuestieFit() ~= nil)
   return {
-    string.format("v%s | bar=%s | theme=%s | sources=cmd:%s set:%s plc:%s",
+    string.format("v%s | bar=%s | theme=%s | shake=%s | sources=cmd:%s set:%s tog:%s cvar:%s plc:%s",
       tostring(GS.version), GS.UI and GS.UI.IsShown and GS.UI.IsShown() and "open" or "closed",
-      tostring(db.theme), s.commands and "on" or "off", s.settings and "on" or "off", s.places and "on" or "off"),
+      tostring(db.theme), db.typingShake and "on" or "off",
+      s.commands and "on" or "off", s.settings and "on" or "off", s.toggles and "on" or "off",
+      s.cvars and "on" or "off", s.places and "on" or "off"),
     string.format("navAPI=%s | questieDB=%s | matchAll=%s | errors=%d",
       navOk and "yes" or "no", qdbOk and "yes" or "no", Kit.Linked() and "on" or "off", #(GS.errors or {})),
   }
@@ -360,6 +367,103 @@ Kit.RegisterDebug("spotlight", {
   status = DebugStatus,
   detail = DebugDetail,
 })
+
+-- Registers or updates Grand Spotlight's boolean settings in the shared ThemeKit settings registry.
+local function RegisterSharedSettings()
+  if not (Kit and type(Kit.RegisterSettings) == "function") then return end
+  Kit.RegisterSettings("GrandSpotlight", {
+    {
+      id = "spotlight.typingShake",
+      label = L["Typing Shake"],
+      get = function() return GS.DB().typingShake end,
+      set = function(v)
+        GS.DB().typingShake = v and true or false
+        if not GS.DB().typingShake and GS.UI and GS.UI.StopShake then GS.UI.StopShake() end
+        if GS.RefreshSettings then GS.RefreshSettings() end
+      end,
+      combatSafe = true,
+      keywords = "typing shake micro shake snow vibrate animation bar spotlight",
+    },
+    {
+      id = "spotlight.matchAll",
+      label = L["Match All Grand Addons"],
+      get = Kit.Linked,
+      set = function(v)
+        Kit.SetLinked(v and true or false)
+        if GS.RefreshSettings then GS.RefreshSettings() end
+      end,
+      combatSafe = true,
+      keywords = "theme match link grand addons spotlight",
+    },
+    {
+      id = "spotlight.minimapHub",
+      label = L["Grand Minimap Button"],
+      get = Kit.HubShown,
+      set = function(v)
+        Kit.SetHubShown(v and true or false)
+        if GS.RefreshSettings then GS.RefreshSettings() end
+      end,
+      combatSafe = true,
+      keywords = "minimap button hub icon spotlight",
+    },
+    {
+      id = "spotlight.sourceCommands",
+      label = L["Slash Commands"],
+      get = function() return GS.DB().sources.commands end,
+      set = function(v)
+        GS.DB().sources.commands = v and true or false
+        if GS.RefreshSettings then GS.RefreshSettings() end
+      end,
+      combatSafe = true,
+      keywords = "source slash commands search spotlight",
+    },
+    {
+      id = "spotlight.sourceSettings",
+      label = L["Addon Settings Pages"],
+      get = function() return GS.DB().sources.settings end,
+      set = function(v)
+        GS.DB().sources.settings = v and true or false
+        if GS.RefreshSettings then GS.RefreshSettings() end
+      end,
+      combatSafe = true,
+      keywords = "source addon settings pages options search spotlight",
+    },
+    {
+      id = "spotlight.sourceToggles",
+      label = L["Grand Addon Toggles"],
+      get = function() return GS.DB().sources.toggles end,
+      set = function(v)
+        GS.DB().sources.toggles = v and true or false
+        if GS.RefreshSettings then GS.RefreshSettings() end
+      end,
+      combatSafe = true,
+      keywords = "source grand addon setting toggles search spotlight",
+    },
+    {
+      id = "spotlight.sourceCVars",
+      label = L["Interface CVars"],
+      get = function() return GS.DB().sources.cvars end,
+      set = function(v)
+        GS.DB().sources.cvars = v and true or false
+        if GS.RefreshSettings then GS.RefreshSettings() end
+      end,
+      combatSafe = true,
+      keywords = "source interface cvar cvars toggles search spotlight",
+    },
+    {
+      id = "spotlight.sourcePlaces",
+      label = L["NPCs, Quests, Services & Places"],
+      get = function() return GS.DB().sources.places end,
+      set = function(v)
+        GS.DB().sources.places = v and true or false
+        if GS.RefreshSettings then GS.RefreshSettings() end
+      end,
+      combatSafe = true,
+      keywords = "source npc quest service vendor place zone map search spotlight",
+    },
+  })
+end
+GS.OnLocaleChange(RegisterSharedSettings)
 
 -- Key bindings -------------------------------------------------------------------------------------------------------
 
@@ -423,6 +527,7 @@ GS.On("ADDON_LOADED", function(name)
   GS.DB()
   GS.ApplyLocale()
   UpdateBindingLabels()
+  RegisterSharedSettings()
   if GS.RegisterSettings then GS.RegisterSettings() end
 end)
 

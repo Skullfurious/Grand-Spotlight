@@ -9,4 +9,3 @@
 ## Optional ideas
 
 - Optional future sources: player spells/mounts/toys (safe non-combat lookup or tooltip), recent search history, or quick macro triggers.
-- Optional polish — typing micro-shake (toggleable): subtle 1–2 px damped shake on keystrokes in the Spotlight search box, with a toggle so players can disable it if they prefer a still bar.
