@@ -95,6 +95,75 @@ function GS.PlayerFaction()
   return nil
 end
 
+-- Returns the locale-independent uppercase English class token (e.g. "HUNTER"), or nil when unavailable.
+function GS.PlayerClass()
+  local fn = _G.UnitClass
+  if type(fn) ~= "function" then return nil end
+  local ok, _, token = pcall(fn, "player")
+  if not ok then return nil end
+  token = GS.SafeStr(token)
+  if not token or token == "" then return nil end
+  return string.upper(token)
+end
+
+-- Returns a list of learned non-header skill names from the client Skills/Professions APIs.
+function GS.PlayerSkillNames()
+  local out = {}
+  local getNum, getInfo = _G.GetNumSkillLines, _G.GetSkillLineInfo
+  if type(getNum) == "function" and type(getInfo) == "function" then
+    local n = GS.SafeNum(GS.Call(getNum))
+    if n and n > 0 then
+      for i = 1, n do
+        local ok, name, isHeader, _, rank = pcall(getInfo, i)
+        if ok then
+          if GS.IsSecret(isHeader) then isHeader = nil end
+          if not (isHeader == true or isHeader == 1) then
+            local safeName = GS.SafeStr(name)
+            local safeRank = GS.SafeNum(rank)
+            if safeName and safeName ~= "" and (safeRank == nil or safeRank > 0) then
+              out[#out + 1] = safeName
+            end
+          end
+        end
+      end
+    end
+    return out
+  end
+  local getProfs, getProfInfo = _G.GetProfessions, _G.GetProfessionInfo
+  if type(getProfs) == "function" and type(getProfInfo) == "function" then
+    local ok, p1, p2, p3, p4, p5 = pcall(getProfs)
+    if ok then
+      local slots = { p1, p2, p3, p4, p5 }
+      for i = 1, 5 do
+        local idx = GS.SafeNum(slots[i])
+        if idx then
+          local okP, name = pcall(getProfInfo, idx)
+          local safeName = okP and GS.SafeStr(name) or nil
+          if safeName and safeName ~= "" then out[#out + 1] = safeName end
+        end
+      end
+    end
+  end
+  return out
+end
+
+-- Returns "arrow" (bow/crossbow), "bullet" (gun), or nil based on the player's equipped ranged weapon (slot 18).
+function GS.PlayerAmmoPreference()
+  local getSlot, getInfo = _G.GetInventoryItemID, _G.GetItemInfoInstant
+  if type(getSlot) ~= "function" or type(getInfo) ~= "function" then return nil end
+  local okId, itemId = pcall(getSlot, "player", 18)
+  itemId = okId and GS.SafeNum(itemId) or nil
+  if not itemId then return nil end
+  local okInfo, _, _, _, _, _, classID, subClassID = pcall(getInfo, itemId)
+  if not okInfo then return nil end
+  classID = GS.SafeNum(classID)
+  subClassID = GS.SafeNum(subClassID)
+  if classID ~= 2 then return nil end
+  if subClassID == 2 or subClassID == 18 then return "arrow" end
+  if subClassID == 3 then return "bullet" end
+  return nil
+end
+
 -- Converts a UI map id and 0..1 coordinates to world continent id and world yards (map, x, y).
 function GS.ToWorld(uiMapID, u, v)
   if not (GS.SafeNum(uiMapID) and GS.GoodXY(u, v)) then return nil end

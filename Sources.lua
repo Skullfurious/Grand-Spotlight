@@ -9,7 +9,8 @@ local _, ns = ...
 --   6. Location navigation via GrandNavigatorAPI (version 1) or standalone Blizzard map pin fallback.
 local GS = GrandSpotlight
 local L, LocKey, Kit = GS.L, GS.LocKey, GS.ThemeKit
-local sqrt, floor, lower, format, min, abs, byte = math.sqrt, math.floor, string.lower, string.format, math.min, math.abs, string.byte
+local sqrt, floor, lower, format, min, abs, byte, char =
+  math.sqrt, math.floor, string.lower, string.format, math.min, math.abs, string.byte, string.char
 
 local Sources = {
   SLICE = 40,
@@ -17,10 +18,31 @@ local Sources = {
   MAX_POINTS = 200,
   ARMOR = 4,
   PROJECTILE = 6,
+  PROJ_ARROW = 2,
+  PROJ_BULLET = 3,
   QDB_CONTRACT = 6,
   QDB_OLD_CONTRACT = 2,
 }
 GS.Sources = Sources
+
+-- Lowercases ASCII A-Z, Latin-1 accented (C3 80..9E) and Cyrillic (D0 81, D0 90..AF) UTF-8 letters without C-locale corruption.
+function Sources.Lower(s)
+  if type(s) ~= "string" or s == "" then return "" end
+  if not s:find("[\128-\255]") then return lower(s) end
+  local out = s:gsub("[A-Z]", lower)
+  if not out:find("[\195\208]") then return out end
+  out = out:gsub("\195([\128-\150\152-\158])", function(b)
+    return "\195" .. char(byte(b) + 32)
+  end)
+  out = out:gsub("\208\129", "\209\145")
+  out = out:gsub("\208([\144-\159])", function(b)
+    return "\208" .. char(byte(b) + 32)
+  end)
+  out = out:gsub("\208([\160-\175])", function(b)
+    return "\209" .. char(byte(b) - 32)
+  end)
+  return out
+end
 
 -- Shared text matching & typo-tolerant scoring -----------------------------------------------------------------------
 -- Score tiers (lower is better):
@@ -427,13 +449,13 @@ function Sources.ScanSettings()
   local out, seen = {}, {}
   local function add(title, detail, openFn, categoryID, legacyFrame, alias)
     if type(title) ~= "string" or title == "" then return end
-    local key = lower(title)
+    local key = Sources.Lower(title)
     if seen[key] then return end
     seen[key] = true
     out[#out + 1] = {
       title = title,
       ltitle = key,
-      alias = alias and lower(alias) or nil,
+      alias = alias and Sources.Lower(alias) or nil,
       detail = detail,
       openFn = openFn,
       categoryID = categoryID,
@@ -514,7 +536,7 @@ end
 function Sources.SearchSettings(q, out)
   if q.slash then return end
   local entries = Sources.ScanSettings()
-  local suffix = "settings options " .. lower(L["Settings"])
+  local suffix = "settings options " .. Sources.Lower(L["Settings"])
   local words = q.coreWords or q.words
   for i = 1, #entries do
     local e = entries[i]
@@ -627,7 +649,7 @@ function Sources.SearchToggles(q, out)
   if q.slash or not (Kit and type(Kit.ListSettings) == "function") then return end
   local okList, entries = pcall(Kit.ListSettings)
   if not okList or type(entries) ~= "table" then return end
-  local tagWord = lower(L["Setting"])
+  local tagWord = Sources.Lower(L["Setting"])
   local stripped = stripQualifiers(q.words, TOGGLE_QUALIFIERS, tagWord)
   local onTag = "[" .. L["ON"] .. "]"
   local offTag = "[" .. L["OFF"] .. "]"
@@ -641,14 +663,14 @@ function Sources.SearchToggles(q, out)
         local addon = GS.SafeStr(e.addon) or ""
         local id = GS.SafeStr(e.id) or ""
         local kw = GS.SafeStr(e.keywords) or ""
-        local llabel = lower(label)
-        local laddon = lower(addon)
+        local llabel = Sources.Lower(label)
+        local laddon = Sources.Lower(addon)
         local saddon = spaceCamel(addon)
         local lid = lower(id)
         local aliases = { lid }
         if laddon ~= "" then aliases[#aliases + 1] = laddon end
         if saddon ~= "" and saddon ~= laddon then aliases[#aliases + 1] = saddon end
-        local sub = saddon .. (kw ~= "" and (" " .. lower(kw)) or "") .. " setting settings toggle option " .. tagWord
+        local sub = saddon .. (kw ~= "" and (" " .. Sources.Lower(kw)) or "") .. " setting settings toggle option " .. tagWord
         local s, t = scoreWithQualifiers(llabel, sub, aliases, q, stripped)
         if s ~= nil then
           out[#out + 1] = {
@@ -786,7 +808,7 @@ end
 -- Searches available allowlisted interface CVars (skipping any nil on this client) and appends matching rows to out.
 function Sources.SearchCVars(q, out)
   if q.slash then return end
-  local tagWord = lower(L["CVar"])
+  local tagWord = Sources.Lower(L["CVar"])
   local stripped = stripQualifiers(q.words, CVAR_QUALIFIERS, tagWord)
   local onTag = "[" .. L["ON"] .. "]"
   local offTag = "[" .. L["OFF"] .. "]"
@@ -795,7 +817,7 @@ function Sources.SearchCVars(q, out)
     local raw, src = readCVar(c.name)
     if raw ~= nil then
       local label = L[c.label]
-      local llabel = lower(label)
+      local llabel = Sources.Lower(label)
       local lname = lower(c.name)
       local aliases = { lname }
       local sub = lname .. " " .. c.keywords .. " cvar cvars interface toggle " .. tagWord
@@ -876,8 +898,10 @@ local VENDOR_WORDS = {
   merchant = true, merchants = true, sell = true, seller = true, junk = true, buy = true, dealer = true,
 }
 local AMMO_WORDS = {
-  ammo = true, ammunition = true, arrow = true, arrows = true, bullet = true, bullets = true,
-  bowyer = true, gunsmith = true, fletcher = true, projectile = true, projectiles = true, shot = true,
+  ammo = "any", ammunition = "any", projectile = "any", projectiles = "any",
+  arrow = "arrow", arrows = "arrow", bowyer = "arrow", fletcher = "arrow",
+  bullet = "bullet", bullets = "bullet", shot = "bullet", shots = "bullet",
+  shell = "bullet", shells = "bullet", gunsmith = "bullet",
 }
 local SPECIALTY_WORDS = {
   armor = "armor", armour = "armor", armorer = "armor", armourer = "armor", armorsmith = "armor",
@@ -894,9 +918,14 @@ local ARMOR_SUBTYPES = {
   cloth = "cloth", leather = "leather", mail = "mail", plate = "plate", shield = "shield", shields = "shield",
 }
 
-local AMMO_TITLES = {
-  "gunsmith", "bowyer", "bow merchant", "gun merchant", "ammunition", "ammo", "fletcher",
-  "arrow", "bullet", "projectile",
+local ARROW_TITLES = {
+  "bowyer", "bow merchant", "bows", "fletcher", "arrow",
+}
+local BULLET_TITLES = {
+  "gunsmith", "gun merchant", "guns", "bullet", "shot", "shell",
+}
+local GENERIC_AMMO_TITLES = {
+  "ammunition", "ammo", "projectile",
 }
 local ARMOR_TITLES = {
   "armor", "armour", "armorer", "armourer", "armorsmith", "shield",
@@ -912,6 +941,159 @@ local FOOD_TITLES = {
   "provision", "bread", "meat", "fish", "cheese", "fruit", "pie", "mushroom", "wine", "ale", "waitress", "waiter",
 }
 local VENDOR_FALLBACK_TITLES = { "vendor", "merchant", "supplies", "goods", "shop", "store" }
+local TRAINER_FALLBACK_TITLES = {
+  "trainer", "lehrer", "maître", "maitre", "instructor", "treinador", "наставник", "상급자", "训练师", "訓練師",
+}
+local WEAPON_MASTER_TITLES = {
+  "weapon master", "weapons master", "waffenmeister", "maître d'armes", "maitre d'armes",
+  "maestro de armas", "mestre de armas", "мастер оружия", "무기 전문가", "武器大师", "武器大師",
+}
+local RIDING_TRAINER_TITLES = {
+  "riding trainer", "riding instructor", "mechanostrider pilot", "reitlehrer", "instructeur de monte",
+  "maître de monte", "maitre de monte", "instructor de equitación", "instructor de equitacion",
+  "treinador de montaria", "учитель верховой езды", "타기 전문가", "骑术训练师", "騎術訓練師",
+}
+
+-- WoW Classic/Forever class tokens (WARLOCK before MAGE because Korean "흑마법사" contains "마법사").
+local CLASS_ORDER = {
+  "HUNTER", "WARRIOR", "WARLOCK", "MAGE", "PRIEST", "ROGUE", "DRUID", "PALADIN", "SHAMAN",
+}
+local CLASS_WORDS = {
+  hunter = "HUNTER", hunters = "HUNTER", ["jäger"] = "HUNTER", jager = "HUNTER",
+  cazador = "HUNTER", cazadora = "HUNTER", cazadores = "HUNTER",
+  chasseur = "HUNTER", chasseuse = "HUNTER", chasseurs = "HUNTER",
+  ["사냥꾼"] = "HUNTER", ["caçador"] = "HUNTER", ["caçadora"] = "HUNTER", cacador = "HUNTER",
+  ["охотник"] = "HUNTER", ["охотница"] = "HUNTER", ["猎人"] = "HUNTER", ["獵人"] = "HUNTER",
+
+  warrior = "WARRIOR", warriors = "WARRIOR", krieger = "WARRIOR", kriegerin = "WARRIOR",
+  guerrero = "WARRIOR", guerrera = "WARRIOR", guerreros = "WARRIOR",
+  guerrier = "WARRIOR", ["guerrière"] = "WARRIOR", guerriere = "WARRIOR", guerriers = "WARRIOR",
+  ["전사"] = "WARRIOR", guerreiro = "WARRIOR", guerreira = "WARRIOR",
+  ["воин"] = "WARRIOR", ["战士"] = "WARRIOR", ["戰士"] = "WARRIOR",
+
+  mage = "MAGE", mages = "MAGE", magier = "MAGE", magierin = "MAGE",
+  mago = "MAGE", maga = "MAGE", magos = "MAGE",
+  ["마법사"] = "MAGE", ["маг"] = "MAGE", ["法师"] = "MAGE", ["法師"] = "MAGE",
+
+  priest = "PRIEST", priests = "PRIEST", priester = "PRIEST", priesterin = "PRIEST",
+  sacerdote = "PRIEST", sacerdotisa = "PRIEST", sacerdotes = "PRIEST",
+  ["prêtre"] = "PRIEST", ["prêtresse"] = "PRIEST", pretre = "PRIEST", ["prêtres"] = "PRIEST",
+  ["사제"] = "PRIEST", ["жрец"] = "PRIEST", ["жрица"] = "PRIEST", ["牧师"] = "PRIEST", ["牧師"] = "PRIEST",
+
+  rogue = "ROGUE", rogues = "ROGUE", rouge = "ROGUE",
+  schurke = "ROGUE", schurkin = "ROGUE", schurken = "ROGUE",
+  ["pícaro"] = "ROGUE", ["pícara"] = "ROGUE", picaro = "ROGUE", ["pícaros"] = "ROGUE",
+  voleur = "ROGUE", voleuse = "ROGUE", voleurs = "ROGUE",
+  ["도적"] = "ROGUE", ladino = "ROGUE", ladina = "ROGUE",
+  ["разбойник"] = "ROGUE", ["разбойница"] = "ROGUE", ["潜行者"] = "ROGUE", ["盜賊"] = "ROGUE",
+
+  warlock = "WARLOCK", warlocks = "WARLOCK", hexenmeister = "WARLOCK", hexenmeisterin = "WARLOCK",
+  brujo = "WARLOCK", bruja = "WARLOCK", brujos = "WARLOCK",
+  ["démoniste"] = "WARLOCK", demoniste = "WARLOCK", ["démonistes"] = "WARLOCK",
+  ["흑마법사"] = "WARLOCK", bruxo = "WARLOCK", bruxa = "WARLOCK",
+  ["чернокнижник"] = "WARLOCK", ["чернокнижница"] = "WARLOCK", ["术士"] = "WARLOCK", ["術士"] = "WARLOCK",
+
+  druid = "DRUID", druids = "DRUID", druide = "DRUID", druidin = "DRUID", druiden = "DRUID",
+  druida = "DRUID", druidas = "DRUID", druidesse = "DRUID", druides = "DRUID",
+  ["드루이드"] = "DRUID", ["друид"] = "DRUID", ["德鲁伊"] = "DRUID", ["德魯伊"] = "DRUID",
+
+  paladin = "PALADIN", paladins = "PALADIN", paladine = "PALADIN",
+  ["paladín"] = "PALADIN", paladines = "PALADIN",
+  ["성기사"] = "PALADIN", paladino = "PALADIN", paladina = "PALADIN",
+  ["паладин"] = "PALADIN", ["圣骑士"] = "PALADIN", ["聖騎士"] = "PALADIN",
+
+  shaman = "SHAMAN", shamans = "SHAMAN", schamane = "SHAMAN", schamanin = "SHAMAN", schamanen = "SHAMAN",
+  ["chamán"] = "SHAMAN", chaman = "SHAMAN", chamanes = "SHAMAN", chamane = "SHAMAN", chamans = "SHAMAN",
+  ["주술사"] = "SHAMAN", ["xamã"] = "SHAMAN", xama = "SHAMAN",
+  ["шаман"] = "SHAMAN", ["шаманка"] = "SHAMAN", ["萨满"] = "SHAMAN", ["萨满祭司"] = "SHAMAN", ["薩滿"] = "SHAMAN",
+}
+local CLASS_SUB_PATTERNS = {
+  HUNTER  = { "hunter", "jäger", "cazador", "chasseur", "사냥꾼", "caçador", "охотник", "猎人", "獵人" },
+  WARRIOR = { "warrior", "krieger", "guerrero", "guerrier", "전사", "guerreiro", "воин", "战士", "戰士" },
+  WARLOCK = { "warlock", "hexenmeister", "brujo", "démoniste", "흑마법사", "bruxo", "чернокнижник", "术士", "術士" },
+  MAGE    = { "mage", "magier", "mago", "마법사", "маг", "法师", "法師" },
+  PRIEST  = { "priest", "priester", "sacerdote", "prêtre", "사제", "жрец", "牧师", "牧師" },
+  ROGUE   = { "rogue", "schurke", "pícaro", "voleur", "도적", "ladino", "разбойник", "潜行者", "盜賊" },
+  DRUID   = { "druid", "druide", "druida", "드루이드", "друид", "德鲁伊", "德魯伊" },
+  PALADIN = { "paladin", "paladín", "성기사", "paladino", "паладин", "圣骑士", "聖騎士" },
+  SHAMAN  = { "shaman", "schamane", "chamán", "chaman", "주술사", "xamã", "шаман", "萨满", "薩滿" },
+}
+
+-- Primary (9) and secondary (3) professions in WoW Classic/Forever across all supported languages.
+local PROFESSION_ORDER = {
+  "ALCHEMY", "BLACKSMITHING", "ENCHANTING", "ENGINEERING", "HERBALISM",
+  "LEATHERWORKING", "MINING", "SKINNING", "TAILORING", "COOKING", "FIRST_AID", "FISHING",
+}
+local PROFESSION_SKILLS = {
+  alchemy = "ALCHEMY", alchemie = "ALCHEMY", alquimia = "ALCHEMY", alchimie = "ALCHEMY",
+  ["연금술"] = "ALCHEMY", ["алхимия"] = "ALCHEMY", ["炼金术"] = "ALCHEMY", ["鍊金術"] = "ALCHEMY",
+
+  blacksmithing = "BLACKSMITHING", schmiedekunst = "BLACKSMITHING", ["herrería"] = "BLACKSMITHING",
+  herreria = "BLACKSMITHING", forge = "BLACKSMITHING", ["대장기술"] = "BLACKSMITHING",
+  ferraria = "BLACKSMITHING", ["кузнечное дело"] = "BLACKSMITHING", ["锻造"] = "BLACKSMITHING", ["鍛造"] = "BLACKSMITHING",
+
+  enchanting = "ENCHANTING", verzauberkunst = "ENCHANTING", encantamiento = "ENCHANTING",
+  enchantement = "ENCHANTING", ["마법부여"] = "ENCHANTING", encantamento = "ENCHANTING",
+  ["наложение чар"] = "ENCHANTING", ["附魔"] = "ENCHANTING",
+
+  engineering = "ENGINEERING", ingenieurskunst = "ENGINEERING", ["ingeniería"] = "ENGINEERING",
+  ingenieria = "ENGINEERING", ["ingénierie"] = "ENGINEERING", ingenierie = "ENGINEERING",
+  ["기계공학"] = "ENGINEERING", engenharia = "ENGINEERING", ["инженерное дело"] = "ENGINEERING",
+  ["工程学"] = "ENGINEERING", ["工程學"] = "ENGINEERING",
+
+  herbalism = "HERBALISM", ["kräuterkunde"] = "HERBALISM", krauterkunde = "HERBALISM",
+  ["herboristería"] = "HERBALISM", herboristeria = "HERBALISM", herboristerie = "HERBALISM",
+  ["약초채집"] = "HERBALISM", herborismo = "HERBALISM", ["травничество"] = "HERBALISM",
+  ["草药学"] = "HERBALISM", ["草藥學"] = "HERBALISM",
+
+  leatherworking = "LEATHERWORKING", lederverarbeitung = "LEATHERWORKING", ["peletería"] = "LEATHERWORKING",
+  peleteria = "LEATHERWORKING", ["travail du cuir"] = "LEATHERWORKING", ["가죽세공"] = "LEATHERWORKING",
+  couraria = "LEATHERWORKING", ["кожевничество"] = "LEATHERWORKING", ["制皮"] = "LEATHERWORKING", ["製皮"] = "LEATHERWORKING",
+
+  mining = "MINING", bergbau = "MINING", ["minería"] = "MINING", mineria = "MINING",
+  minage = "MINING", ["채광"] = "MINING", ["mineração"] = "MINING", mineracao = "MINING",
+  ["горное дело"] = "MINING", ["采矿"] = "MINING", ["採礦"] = "MINING",
+
+  skinning = "SKINNING", ["kürschnerei"] = "SKINNING", kurschnerei = "SKINNING",
+  desuello = "SKINNING", ["dépeçage"] = "SKINNING", depecage = "SKINNING",
+  ["무두질"] = "SKINNING", esfolamento = "SKINNING", ["снятие шкур"] = "SKINNING",
+  ["剥皮"] = "SKINNING", ["剝皮"] = "SKINNING",
+
+  tailoring = "TAILORING", schneiderei = "TAILORING", ["sastrería"] = "TAILORING", sastreria = "TAILORING",
+  couture = "TAILORING", ["재봉술"] = "TAILORING", alfaiataria = "TAILORING",
+  ["портняжное дело"] = "TAILORING", ["裁缝"] = "TAILORING", ["裁縫"] = "TAILORING",
+
+  cooking = "COOKING", kochkunst = "COOKING", cocina = "COOKING", cuisine = "COOKING",
+  ["요리"] = "COOKING", ["culinária"] = "COOKING", culinaria = "COOKING",
+  ["кулинария"] = "COOKING", ["烹饪"] = "COOKING", ["烹飪"] = "COOKING",
+
+  ["first aid"] = "FIRST_AID", ["erste hilfe"] = "FIRST_AID", ["primeros auxilios"] = "FIRST_AID",
+  secourisme = "FIRST_AID", ["응급치료"] = "FIRST_AID", ["primeiros socorros"] = "FIRST_AID",
+  ["первая помощь"] = "FIRST_AID", ["急救"] = "FIRST_AID",
+
+  fishing = "FISHING", angeln = "FISHING", pesca = "FISHING", ["pêche"] = "FISHING", peche = "FISHING",
+  ["낚시"] = "FISHING", ["рыбная ловля"] = "FISHING", ["钓鱼"] = "FISHING", ["釣魚"] = "FISHING",
+}
+local PROFESSION_EXTRA_WORDS = {
+  alchemist = "ALCHEMY", blacksmith = "BLACKSMITHING", weaponsmith = "BLACKSMITHING", armorsmith = "BLACKSMITHING",
+  enchanter = "ENCHANTING", engineer = "ENGINEERING", herbalist = "HERBALISM",
+  leatherworker = "LEATHERWORKING", miner = "MINING", skinner = "SKINNING",
+  tailor = "TAILORING", cook = "COOKING", fisherman = "FISHING", angler = "FISHING",
+}
+local PROFESSION_SUB_PATTERNS = {
+  ALCHEMY        = { "alchemy", "alchemist", "alchemie", "alchim", "alquim", "연금술", "алхим", "炼金", "鍊金" },
+  BLACKSMITHING  = { "blacksmith", "armorsmith", "weaponsmith", "schmied", "herrer", "forge", "대장", "ferrar", "кузнец", "锻造", "鍛造" },
+  ENCHANTING     = { "enchant", "verzauber", "encantam", "마법부여", "наложени", "附魔" },
+  ENGINEERING    = { "engineer", "ingenieur", "ingenier", "ingénier", "기계공학", "engenhar", "инженер", "工程" },
+  HERBALISM      = { "herbal", "kräuter", "herborist", "약초", "травник", "травнич", "草药", "草藥" },
+  LEATHERWORKING = { "leatherwork", "dragonscale", "elemental leather", "tribal leather", "lederverarbeit", "peleter", "travail du cuir", "가죽세공", "courar", "кожевн", "制皮", "製皮" },
+  MINING         = { "mining", "miner", "bergbau", "minería", "minage", "채광", "mineraç", "горн", "采矿", "採礦" },
+  SKINNING       = { "skinning", "skinner", "kürschner", "desuello", "dépeç", "무두질", "esfola", "сняти", "剥皮", "剝皮" },
+  TAILORING      = { "tailor", "schneider", "sastrer", "coutur", "재봉", "alfaiat", "портн", "裁缝", "裁縫" },
+  COOKING        = { "cooking", "cook", "koch", "cocin", "cuisin", "요리", "culinár", "кулинар", "烹饪", "烹飪" },
+  FIRST_AID      = { "first aid", "trauma surgeon", "erste hilfe", "primeros auxilios", "secouris", "응급치료", "primeiros socorros", "первой помощи", "первая помощь", "急救" },
+  FISHING        = { "fishing", "fisherman", "angel", "pesca", "pêche", "낚시", "рыб", "钓鱼", "釣魚" },
+}
 local RANKS = { [1] = LocKey("elite"), [2] = LocKey("rare elite"), [3] = LocKey("boss"), [4] = LocKey("rare") }
 
 -- Ordered vocabulary for deterministic fuzzy matching of proximity (len >= 6) and service words (len >= 4).
@@ -925,13 +1107,33 @@ local FUZZY_SERVICE_LIST = {
   { "leather", "specialty", "armor", "leather" },
   { "plate", "specialty", "armor", "plate" },
   { "shield", "specialty", "armor", "shield" },
-  { "ammo", "ammo", true },
-  { "ammunition", "ammo", true },
-  { "arrows", "ammo", true },
-  { "bullets", "ammo", true },
-  { "bowyer", "ammo", true },
-  { "gunsmith", "ammo", true },
-  { "fletcher", "ammo", true },
+  { "ammo", "ammo", "any" },
+  { "ammunition", "ammo", "any" },
+  { "arrow", "ammo", "arrow" },
+  { "arrows", "ammo", "arrow" },
+  { "bullet", "ammo", "bullet" },
+  { "bullets", "ammo", "bullet" },
+  { "shells", "ammo", "bullet" },
+  { "bowyer", "ammo", "arrow" },
+  { "gunsmith", "ammo", "bullet" },
+  { "fletcher", "ammo", "arrow" },
+  { "hunter", "class", "HUNTER" },
+  { "warrior", "class", "WARRIOR" },
+  { "priest", "class", "PRIEST" },
+  { "rogue", "class", "ROGUE" },
+  { "warlock", "class", "WARLOCK" },
+  { "druid", "class", "DRUID" },
+  { "paladin", "class", "PALADIN" },
+  { "shaman", "class", "SHAMAN" },
+  { "blacksmithing", "profession", "BLACKSMITHING" },
+  { "enchanting", "profession", "ENCHANTING" },
+  { "engineering", "profession", "ENGINEERING" },
+  { "herbalism", "profession", "HERBALISM" },
+  { "leatherworking", "profession", "LEATHERWORKING" },
+  { "skinning", "profession", "SKINNING" },
+  { "tailoring", "profession", "TAILORING" },
+  { "cooking", "profession", "COOKING" },
+  { "fishing", "profession", "FISHING" },
   { "repair", "kind", "repair" },
   { "repairs", "kind", "repair" },
   { "blacksmith", "kind", "repair" },
@@ -967,31 +1169,67 @@ local FUZZY_SERVICE_LIST = {
   { "healer", "kind", "spirit" },
 }
 
+-- Returns the canonical English class token (e.g. "HUNTER") for a class word in any supported language, or nil.
+function Sources.ClassForWord(word)
+  if type(word) ~= "string" or word == "" then return nil end
+  local w = Sources.Lower(word)
+  if CLASS_WORDS[w] then return CLASS_WORDS[w] end
+  for _, tblName in ipairs({ "LOCALIZED_CLASS_NAMES_MALE", "LOCALIZED_CLASS_NAMES_FEMALE" }) do
+    local tbl = _G[tblName]
+    if type(tbl) == "table" then
+      for i = 1, #CLASS_ORDER do
+        local token = CLASS_ORDER[i]
+        local ok, loc = pcall(function() return tbl[token] end)
+        loc = ok and GS.SafeStr(loc) or nil
+        if loc and Sources.Lower(loc) == w then return token end
+      end
+    end
+  end
+  return nil
+end
+
+-- Returns the canonical profession key (e.g. "SKINNING") for a full skill line name, or nil.
+function Sources.ProfessionForSkill(name)
+  if type(name) ~= "string" or name == "" then return nil end
+  return PROFESSION_SKILLS[Sources.Lower(name)]
+end
+
+-- Returns the canonical profession key for a single query word (e.g. "alchemy", "skinner"), or nil.
+function Sources.ProfessionForWord(word)
+  if type(word) ~= "string" or word == "" then return nil end
+  local w = Sources.Lower(word)
+  return PROFESSION_SKILLS[w] or PROFESSION_EXTRA_WORDS[w]
+end
+
 -- Returns the canonical service kind for an English keyword or alias, or nil.
 function Sources.ServiceKind(word)
   if type(word) ~= "string" then return nil end
-  word = lower(word)
+  word = Sources.Lower(word)
   return Sources.SERVICE_KINDS[word] and word or SERVICE_ALIASES[word]
 end
 
 -- Classifies an exact lowercase word into (category, value, subFilter), or nil.
 function Sources.ClassifyWord(word)
   if type(word) ~= "string" or word == "" then return nil end
-  local w = lower(word)
+  local w = Sources.Lower(word)
   if NEAR_WORDS[w] then return "near", true end
-  if AMMO_WORDS[w] then return "ammo", true end
+  if AMMO_WORDS[w] then return "ammo", AMMO_WORDS[w] end
   local spec = SPECIALTY_WORDS[w]
   if spec then return "specialty", spec, ARMOR_SUBTYPES[w] end
   if VENDOR_WORDS[w] then return "vendor", true end
   local kind = Sources.ServiceKind(w)
   if kind then return "kind", kind end
+  local cls = Sources.ClassForWord(w)
+  if cls then return "class", cls end
+  local prof = Sources.ProfessionForWord(w)
+  if prof then return "profession", prof end
   return nil
 end
 
 -- Fuzzy-matches a misspelled word (length >= 4) against proximity/service vocabulary; returns category, value, sub, dist.
 function Sources.FuzzyClassifyWord(word, allowNear)
   if type(word) ~= "string" or #word < 4 then return nil end
-  local w = lower(word)
+  local w = Sources.Lower(word)
   local maxD = fuzzyMax(#w)
   if allowNear then
     for i = 1, #FUZZY_NEAR_LIST do
@@ -1137,9 +1375,9 @@ local function buildNpcIndex(lib)
       out[#out + 1] = {
         id = id,
         name = name,
-        lname = lower(name),
+        lname = Sources.Lower(name),
         sub = sub and sub ~= "" and sub or nil,
-        lsub = sub and sub ~= "" and lower(sub) or nil,
+        lsub = sub and sub ~= "" and Sources.Lower(sub) or nil,
         fac = fac and fac ~= "" and fac or nil,
         flags = flags,
         rank = rank,
@@ -1166,7 +1404,7 @@ local function buildQuestIndex(lib)
       out[#out + 1] = {
         id = id,
         name = name,
-        lname = lower(name),
+        lname = Sources.Lower(name),
         level = lvl,
       }
     end
@@ -1175,7 +1413,61 @@ local function buildQuestIndex(lib)
   return out
 end
 
--- Builds the set of NPC IDs that sell items of a given WoW item class (e.g., 6 projectile, 4 armor).
+-- Builds arrow, bullet and generic projectile vendor sets from QuestieDB Item data (class 6: subClass 2 arrows, 3 bullets).
+local function buildAmmoVendorIndex(lib)
+  local out = { any = {}, arrow = {}, bullet = {} }
+  local item = lib.Item
+  if type(item) ~= "table" or type(item.GetAllIds) ~= "function"
+    or type(item.class) ~= "function" or type(item.vendors) ~= "function" then
+    return out
+  end
+  local ids = GS.Call(item.GetAllIds)
+  if type(ids) ~= "table" then return out end
+  local subFn = type(item.subClass) == "function" and item.subClass
+    or (type(item.subclass) == "function" and item.subclass) or nil
+  local nameFn = type(item.name) == "function" and item.name or nil
+  local getInfo = type(_G.GetItemInfoInstant) == "function" and _G.GetItemInfoInstant or nil
+
+  for i = 1, #ids do
+    local id = ids[i]
+    if GS.SafeNum(GS.Call(item.class, id)) == Sources.PROJECTILE then
+      local sellers = GS.Call(item.vendors, id)
+      if type(sellers) == "table" and #sellers > 0 then
+        local sub = subFn and GS.SafeNum(GS.Call(subFn, id)) or nil
+        if sub == nil and getInfo then
+          local ok, _, _, _, _, _, cls, subCls = pcall(getInfo, id)
+          if ok and GS.SafeNum(cls) == Sources.PROJECTILE then
+            sub = GS.SafeNum(subCls)
+          end
+        end
+        if sub == nil and nameFn then
+          local iname = GS.SafeStr(GS.Call(nameFn, id))
+          if iname then
+            local liname = Sources.Lower(iname)
+            if liname:find("arrow", 1, true) then
+              sub = Sources.PROJ_ARROW
+            elseif liname:find("bullet", 1, true) or liname:find("shot", 1, true)
+              or liname:find("shell", 1, true) or liname:find("slug", 1, true) then
+              sub = Sources.PROJ_BULLET
+            end
+          end
+        end
+        for _, npcId in ipairs(sellers) do
+          out.any[npcId] = true
+          if sub == Sources.PROJ_ARROW then
+            out.arrow[npcId] = true
+          elseif sub == Sources.PROJ_BULLET then
+            out.bullet[npcId] = true
+          end
+        end
+      end
+    end
+    if i % Sources.SLICE == 0 then GS.Slice() end
+  end
+  return out
+end
+
+-- Builds the set of NPC IDs that sell items of a given WoW item class (e.g., 4 armor).
 local function buildItemClassVendorIndex(lib, itemClass)
   local out = {}
   local item = lib.Item
@@ -1186,7 +1478,7 @@ local function buildItemClassVendorIndex(lib, itemClass)
   local ids = GS.Call(item.GetAllIds)
   if type(ids) ~= "table" then return out end
   for i = 1, #ids do
-    if GS.Call(item.class, ids[i]) == itemClass then
+    if GS.SafeNum(GS.Call(item.class, ids[i])) == itemClass then
       local sellers = GS.Call(item.vendors, ids[i])
       if type(sellers) == "table" then
         for _, npcId in ipairs(sellers) do out[npcId] = true end
@@ -1205,7 +1497,7 @@ local function buildZoneIndex(fit)
 
   local function addMap(uiMapID, name)
     if not (GS.SafeNum(uiMapID) and type(name) == "string" and name ~= "") then return end
-    local lname = lower(name)
+    local lname = Sources.Lower(name)
     if seen[lname] then return end
     seen[lname] = true
     local map, x, y = GS.ToWorld(uiMapID, 0.5, 0.5)
@@ -1276,8 +1568,75 @@ local function isVendorNpc(e, masks)
   return false
 end
 
--- Scores one NPC against a parsed query; returns score (0..8), tight, isService or nil.
-local function matchNpc(e, q, mine, masks)
+-- True when NPC e acts as a trainer (TRAINER / CLASS_TRAINER / PROFESSION_TRAINER flag, or trainer title fallback).
+local function isTrainerNpc(e, masks)
+  local tMask, cMask, pMask = masks.TRAINER, masks.CLASS_TRAINER, masks.PROFESSION_TRAINER
+  if (tMask and hasBit(e.flags, tMask))
+    or (cMask and hasBit(e.flags, cMask))
+    or (pMask and hasBit(e.flags, pMask)) then
+    return true
+  end
+  if not tMask and not cMask and not pMask then
+    return hasAnyTitle(e.lsub, TRAINER_FALLBACK_TITLES)
+  end
+  return false
+end
+
+-- True when NPC e is a Weapon Master based on subname.
+local function isWeaponMasterNpc(e)
+  return hasAnyTitle(e.lsub, WEAPON_MASTER_TITLES)
+end
+
+-- True when NPC e is a Riding Trainer / Riding Instructor based on subname.
+local function isRidingTrainerNpc(e)
+  return hasAnyTitle(e.lsub, RIDING_TRAINER_TITLES)
+end
+
+-- Returns the canonical class token (e.g. "HUNTER") if NPC e is that class's trainer, or nil.
+local function npcTrainerClass(e, masks)
+  if not e.lsub or not isTrainerNpc(e, masks) then return nil end
+  for i = 1, #CLASS_ORDER do
+    local token = CLASS_ORDER[i]
+    if hasAnyTitle(e.lsub, CLASS_SUB_PATTERNS[token]) then
+      return token
+    end
+  end
+  return nil
+end
+
+-- Returns the canonical profession key (e.g. "SKINNING") if NPC e trains that profession, or nil.
+local function npcTrainerProfession(e, masks)
+  if not e.lsub or not isTrainerNpc(e, masks) then return nil end
+  for i = 1, #PROFESSION_ORDER do
+    local prof = PROFESSION_ORDER[i]
+    if hasAnyTitle(e.lsub, PROFESSION_SUB_PATTERNS[prof]) then
+      return prof
+    end
+  end
+  return nil
+end
+
+-- Returns (isArrow, isBullet, isGeneric) ammo-vendor classification for NPC e from QuestieDB items and subname.
+local function npcAmmoTypes(e)
+  local isArrow = (ammoIndex and ammoIndex.arrow[e.id]) or hasAnyTitle(e.lsub, ARROW_TITLES)
+  local isBullet = (ammoIndex and ammoIndex.bullet[e.id]) or hasAnyTitle(e.lsub, BULLET_TITLES)
+  local isGeneric = (ammoIndex and ammoIndex.any[e.id]) or hasAnyTitle(e.lsub, GENERIC_AMMO_TITLES)
+  return isArrow, isBullet, isGeneric
+end
+
+-- Maps the player's learned client skills into a canonical profession set { SKINNING = true, ... }.
+local function playerLearnedProfessions()
+  local out = {}
+  local skills = GS.PlayerSkillNames()
+  for i = 1, #skills do
+    local prof = Sources.ProfessionForSkill(skills[i])
+    if prof then out[prof] = true end
+  end
+  return out
+end
+
+-- Scores one NPC against a parsed query; returns score, tight, isService, priority, bucket, ammoTag.
+local function matchNpc(e, q, mine, masks, ctx)
   local nameScore, nameTight = Sources.Score(e.lname, e.lsub, q.coreWords or q.words)
   if q.coreWords and q.coreWords ~= q.words then
     local s2, t2 = Sources.Score(e.lname, e.lsub, q.words)
@@ -1286,8 +1645,9 @@ local function matchNpc(e, q, mine, masks)
     end
   end
 
-  if not (q.kind or q.ammo or q.specialty or q.ranks) then
-    return nameScore, nameTight, false
+  local hasServiceQuery = (q.kind or q.ammo or q.specialty or q.ranks or q.classToken or q.trainerProf or q.trainerSkill) ~= nil
+  if not hasServiceQuery then
+    return nameScore, nameTight, false, 2
   end
 
   local text = e.lsub and (e.lname .. " " .. e.lsub) or e.lname
@@ -1295,10 +1655,67 @@ local function matchNpc(e, q, mine, masks)
   local fits = holds(text, rest)
   local extraTier = 0
   local isFriendly = e.fac == nil or friendly(e, mine)
+  local svcPriority, trainerBucket, bucketTier, ammoTag = 2, nil, nil, nil
+  local primaryBoost = false
 
-  if fits and q.kind then
+  -- Class-name query (e.g. "hunter", "nearest hunter", "hunter trainer") ranks that class's trainer in the top tier.
+  if fits and q.classToken then
+    if isFriendly and npcTrainerClass(e, masks) == q.classToken then
+      primaryBoost = true
+      svcPriority = 1
+    else
+      fits = false
+    end
+  elseif fits and q.trainerProf then
+    if isFriendly and npcTrainerProfession(e, masks) == q.trainerProf then
+      primaryBoost = true
+      svcPriority = 1
+    else
+      fits = false
+    end
+  elseif fits and q.trainerSkill == "weapon" then
+    if isFriendly and isWeaponMasterNpc(e) then
+      primaryBoost = true
+      svcPriority = 1
+    else
+      fits = false
+    end
+  elseif fits and q.trainerSkill == "riding" then
+    if isFriendly and isRidingTrainerNpc(e) then
+      primaryBoost = true
+      svcPriority = 1
+    else
+      fits = false
+    end
+  elseif fits and q.kind then
     if q.kind == "vendor" then
       fits = isVendorNpc(e, masks) and isFriendly
+    elseif q.kind == "trainer" then
+      local isWM = isWeaponMasterNpc(e)
+      local isRT = not isWM and isRidingTrainerNpc(e)
+      local isTr = isWM or isRT or isTrainerNpc(e, masks)
+      fits = isTr and isFriendly
+      if fits and ctx and ctx.bareTrainer then
+        if isWM then
+          trainerBucket, bucketTier = "skill:weapon", 20
+          primaryBoost, svcPriority = true, 1
+        elseif isRT then
+          trainerBucket, bucketTier = "skill:riding", 20
+          primaryBoost, svcPriority = true, 1
+        else
+          local cls = ctx.playerClass and npcTrainerClass(e, masks) or nil
+          if cls and cls == ctx.playerClass then
+            trainerBucket, bucketTier = "class:" .. cls, 0
+            primaryBoost, svcPriority = true, 1
+          elseif ctx.learnedProfs and next(ctx.learnedProfs) then
+            local prof = npcTrainerProfession(e, masks)
+            if prof and ctx.learnedProfs[prof] then
+              trainerBucket, bucketTier = "prof:" .. prof, 10
+              primaryBoost, svcPriority = true, 1
+            end
+          end
+        end
+      end
     else
       local mask = masks[Sources.SERVICE_KINDS[q.kind]]
       fits = mask ~= nil and hasBit(e.flags, mask) and isFriendly
@@ -1306,9 +1723,49 @@ local function matchNpc(e, q, mine, masks)
   end
 
   if fits and q.ammo then
-    local seller = ammoIndex and ammoIndex[e.id]
-    if not seller and e.lsub then seller = hasAnyTitle(e.lsub, AMMO_TITLES) end
-    fits = seller and isFriendly
+    local isArrow, isBullet, isGeneric = npcAmmoTypes(e)
+    if q.ammo == "arrow" then
+      if isFriendly and isArrow then
+        fits, ammoTag = true, "arrow"
+      elseif isFriendly and isGeneric and not isBullet then
+        fits, extraTier = true, 2
+      else
+        fits = false
+      end
+    elseif q.ammo == "bullet" then
+      if isFriendly and isBullet then
+        fits, ammoTag = true, "bullet"
+      elseif isFriendly and isGeneric and not isArrow then
+        fits, extraTier = true, 2
+      else
+        fits = false
+      end
+    else
+      local pref = ctx and ctx.ammoPref or nil
+      if pref == "arrow" then
+        if isFriendly and isArrow then
+          fits, ammoTag = true, "arrow"
+        elseif isFriendly and (isGeneric or isBullet) then
+          fits, extraTier = true, 2
+        else
+          fits = false
+        end
+      elseif pref == "bullet" then
+        if isFriendly and isBullet then
+          fits, ammoTag = true, "bullet"
+        elseif isFriendly and (isGeneric or isArrow) then
+          fits, extraTier = true, 2
+        else
+          fits = false
+        end
+      else
+        fits = isFriendly and (isArrow or isBullet or isGeneric)
+        if fits then
+          if isArrow and not isBullet then ammoTag = "arrow"
+          elseif isBullet and not isArrow then ammoTag = "bullet" end
+        end
+      end
+    end
   end
 
   if fits and q.specialty then
@@ -1360,21 +1817,31 @@ local function matchNpc(e, q, mine, masks)
     if q.fuzzyService then
       svcScore = extraTier > 0 and 8 or 7
       svcTight = (q.fuzzyDist or 1) * 1000
+      if not primaryBoost then svcPriority = 2 end
+      trainerBucket = nil
+    elseif primaryBoost then
+      svcScore = 0
+      svcTight = bucketTier or 0
     else
       svcScore = 2 + extraTier
       svcTight = 0
     end
-    local isService = (q.kind or q.ammo or q.specialty) ~= nil
-    if not nameScore or svcScore < nameScore or (svcScore == nameScore and svcTight <= (nameTight or 0)) then
-      return svcScore, svcTight, isService
+    local isService = (q.kind or q.ammo or q.specialty or q.classToken or q.trainerProf or q.trainerSkill) ~= nil
+    if primaryBoost or not nameScore or svcScore < nameScore or (svcScore == nameScore and svcTight <= (nameTight or 0)) then
+      return svcScore, svcTight, isService, svcPriority, trainerBucket, ammoTag
     end
-    return nameScore, nameTight, isService
+    return nameScore, nameTight, isService, 2, nil, ammoTag
   end
-  return nameScore, nameTight, false
+  return nameScore, nameTight, false, 2
 end
 
-local function npcDetail(e, lib)
+local function npcDetail(e, lib, ammoTag)
   local parts = {}
+  if ammoTag == "arrow" and not hasAnyTitle(e.lsub, ARROW_TITLES) then
+    parts[#parts + 1] = L["Arrow Vendor"]
+  elseif ammoTag == "bullet" and not hasAnyTitle(e.lsub, BULLET_TITLES) then
+    parts[#parts + 1] = L["Bullet Vendor"]
+  end
   if e.sub then parts[#parts + 1] = e.sub end
   local lo = GS.SafeNum(GS.Call(lib.Npc.minLevel, e.id))
   local hi = GS.SafeNum(GS.Call(lib.Npc.maxLevel, e.id))
@@ -1448,17 +1915,39 @@ function Sources.SearchPlaces(q, out)
   for _, flag in pairs(Sources.SERVICE_KINDS) do
     if type(fit.flags[flag]) == "number" then masks[flag] = fit.flags[flag] end
   end
+  for _, extra in ipairs({
+    { "CLASS_TRAINER", "TRAINER_CLASS" },
+    { "PROFESSION_TRAINER", "TRAINER_PROFESSION" },
+  }) do
+    local v = fit.flags[extra[1]] or fit.flags[extra[2]]
+    if type(v) == "number" then masks[extra[1]] = v end
+  end
+
+  local bareTrainer = q.kind == "trainer"
+    and not (q.classToken or q.trainerProf or q.trainerSkill or q.fuzzyService)
+    and #(q.serviceRest or q.rest) == 0
+  local ctx = {
+    bareTrainer = bareTrainer,
+    playerClass = bareTrainer and GS.PlayerClass() or nil,
+    learnedProfs = bareTrainer and playerLearnedProfessions() or nil,
+    ammoPref = q.ammo == "any" and GS.PlayerAmmoPreference() or nil,
+  }
 
   -- 2. NPCs & Services.
   if not npcIndex then npcIndex = buildNpcIndex(lib) end
-  if q.ammo and not ammoIndex then ammoIndex = buildItemClassVendorIndex(lib, Sources.PROJECTILE) end
+  if q.ammo and not ammoIndex then ammoIndex = buildAmmoVendorIndex(lib) end
   if q.specialty == "armor" and not armorIndex then armorIndex = buildItemClassVendorIndex(lib, Sources.ARMOR) end
 
   local npcHits = {}
   for i = 1, #npcIndex do
     local e = npcIndex[i]
-    local s, t, isSvc = matchNpc(e, q, mine, masks)
-    if s ~= nil then npcHits[#npcHits + 1] = { e = e, score = s, tight = t or 0, isSvc = isSvc } end
+    local s, t, isSvc, prio, bucket, ammoTag = matchNpc(e, q, mine, masks, ctx)
+    if s ~= nil then
+      npcHits[#npcHits + 1] = {
+        e = e, score = s, tight = t or 0, isSvc = isSvc,
+        priority = prio or 2, bucket = bucket, ammoTag = ammoTag,
+      }
+    end
     if i % 200 == 0 then GS.Slice() end
   end
   table.sort(npcHits, function(a, b)
@@ -1469,26 +1958,53 @@ function Sources.SearchPlaces(q, out)
   if #npcHits > Sources.MAX_PLACED then note = L["Too many matches; type more to narrow."] end
 
   local limit = min(#npcHits, Sources.MAX_PLACED)
+  local placedStart = #out + 1
+  local bucketBest = bareTrainer and {} or nil
   for i = 1, limit do
     local h = npcHits[i]
     local pts = spawnPoints(fit, GS.Call(lib.Npc.spawns, h.e.id))
     if #pts > 0 then
       local pt, here, dist = resolveBestPoint(pts, pMap, px, py)
       local isService = h.isSvc == true
-      out[#out + 1] = {
+      local row = {
         kind = isService and "service" or "npc",
         tag = isService and LocKey("Service") or LocKey("NPC"),
         name = h.e.name,
-        detail = npcDetail(h.e, lib),
+        detail = npcDetail(h.e, lib, h.ammoTag),
         npcId = h.e.id,
         npcName = h.e.name,
         uiMap = pt.uiMap, u = pt.u, v = pt.v,
         map = pt.map, x = pt.x, y = pt.y,
         here = here, dist = dist, spawns = #pts,
-        score = h.score, tight = h.tight, priority = 2,
+        score = h.score, tight = h.tight, priority = h.priority or 2,
+        _bucket = h.bucket,
       }
+      out[#out + 1] = row
+      if bucketBest and h.bucket then
+        local cur = bucketBest[h.bucket]
+        if not cur
+          or (row.here and not cur.here)
+          or (row.here == cur.here and row.dist < cur.dist)
+          or (row.here == cur.here and row.dist == cur.dist and lower(row.name) < lower(cur.name)) then
+          bucketBest[h.bucket] = row
+        end
+      end
     end
     if i % 15 == 0 then GS.Slice() end
+  end
+
+  -- Keep only the single nearest trainer per character-aware bucket in the boosted top tier; demote farther duplicates.
+  if bucketBest then
+    for i = placedStart, #out do
+      local r = out[i]
+      local b = r._bucket
+      r._bucket = nil
+      if b and bucketBest[b] ~= r then
+        r.score = 2
+        r.tight = 0
+        r.priority = 2
+      end
+    end
   end
 
   -- 3. Quests (when not filtering solely by service/ammo/rank).

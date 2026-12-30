@@ -137,4 +137,7 @@ L["Subtle micro-shake when typing in Spotlight, also shaking accumulated snow of
 L["Search and toggle settings registered by installed Grand addons directly from Spotlight."] = "Einstellungen installierter Grand-Addons direkt über Spotlight suchen und umschalten."
 L["Search and toggle common World of Warcraft interface CVars directly from Spotlight."] = "Häufige Interface-CVars von World of Warcraft direkt über Spotlight suchen und umschalten."
 
+L["Arrow Vendor"] = "Pfeilhändler"
+L["Bullet Vendor"] = "Kugelhändler"
+
 ns.RegisterLocale("deDE", "Deutsch", L)
