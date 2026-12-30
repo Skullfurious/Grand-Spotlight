@@ -6,7 +6,7 @@ Standalone quick-search bar (`Ctrl+Space`) for World of Warcraft Forever (Interf
 
 - Initial dev version `0.1.0` (`## Version: 0.1.0`, `GS.version = "0.1.0"`) with an `Unreleased` section in `CHANGELOG.txt`. CurseForge project (`1918613`, slug `grand-spotlight`) and GitHub repo (`Skullfurious/Grand-Spotlight`) created; not yet tagged or published.
 - Accuracy-first multi-tier ranking, typo-tolerant fuzzy search, proximity/shop/service variants (armor, ammo, vendor, repair, goods, reagents, food/drink), `GrandNavigatorAPI.Go` NPC metadata (`title`, `npcId`, `npcName`), and ThemeKit scanlines + corner ornaments on the Spotlight bar and settings dropdown popup are implemented and verified offline.
-- **Next:** in-game testing on WoW Forever (full client restart for first load, or `/reload` if already installed), set `CF_API_TOKEN` repo secret, then tag and publish first release.
+- **Next:** animate Spotlight opening/closing like XP Tooltip / GrandNotifier (see `NEXT_STEPS.md`), then in-game testing on WoW Forever (full client restart for first load, or `/reload` if already installed), set `CF_API_TOKEN` repo secret, and tag and publish first release.
 - Backlog: `NEXT_STEPS.md`.
 
 ## Facts
