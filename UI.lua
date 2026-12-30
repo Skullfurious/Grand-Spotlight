@@ -701,7 +701,13 @@ local function build()
     rows[i] = row
   end
 
-  local note = makeText(content, "GameFontDisableSmall", "BOTTOMLEFT", 12, 6, UI.WIDTH - 24, "LEFT")
+  local note = content:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  note:SetPoint("BOTTOMLEFT", 12, 2)
+  note:SetPoint("BOTTOMRIGHT", -12, 2)
+  note:SetHeight(22)
+  note:SetJustifyH("CENTER")
+  note:SetJustifyV("MIDDLE")
+  note:SetWordWrap(false)
   f:Hide()
   ui = {
     frame = f,
