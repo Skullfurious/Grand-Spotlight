@@ -4,12 +4,13 @@ Standalone quick-search bar (`Ctrl+Space`) for World of Warcraft Forever (Interf
 
 ## Status
 
-- Initial dev version `0.1.0` (`## Version: 0.1.0`, `GS.version = "0.1.0"`) with an `Unreleased` section in `CHANGELOG.txt`. Not yet tagged or published to CurseForge (`X-Curse-Project-ID` pending project creation).
-- **Next:** in-game testing on WoW Forever (full client restart for first load), then create GitHub repo and CurseForge project.
+- Initial dev version `0.1.0` (`## Version: 0.1.0`, `GS.version = "0.1.0"`) with an `Unreleased` section in `CHANGELOG.txt`. CurseForge project (`1918613`, slug `grand-spotlight`) and GitHub repo (`Skullfurious/Grand-Spotlight`) created; not yet tagged or published.
+- **Next:** in-game testing on WoW Forever (full client restart for first load), set `CF_API_TOKEN` repo secret, then tag and publish first release.
 - Backlog: `NEXT_STEPS.md`.
 
 ## Facts
 
+- Repository: `Skullfurious/Grand-Spotlight` (public). CurseForge: Project ID `1918613`, slug `grand-spotlight`.
 - Commands: `/gspot`, `/gspotlight` (`help`, `open`, `settings`, `reset`, or `<query>`). Keybind: `GRANDSPOTLIGHT_TOGGLE` (`Ctrl+Space` default when free, skipped on macOS).
 - Saved variables: `GrandSpotlightDB` (`theme`, `language`, `sources`, `keySets`, `themeLink`, `themeCache`, `grandHub`). Licence: GPL-3.0-or-later.
 - Version: `## Version` in `GrandSpotlight.toc` and `GS.version` in `Core.lua`.
