@@ -1,6 +1,6 @@
 Grand Spotlight changelog
 
-Unreleased
+0.1.0 (2026-12-30)
 - Initial standalone release of Grand Spotlight (`Ctrl+Space`, `/gspot`, `/grandspotlight`), including the shared `/gdebug` command (`/gdebug` prints a concise status for each installed Grand addon; `/gdebug spotlight` prints Spotlight details).
 - Live dynamic search across installed addon slash commands (with alias grouping and argument forwarding), addon settings pages (Blizzard Settings and Grand Minimap Hub addons), and optional QuestieDB NPCs, quests, services and places.
 - Accuracy-first result ranking across all sources (exact primary, primary prefix with closer matches first, secondary exact, primary word-boundary, secondary prefix, substring, then typo-tolerant fuzzy matches) with alphabetical sorting only as a final tiebreaker.
