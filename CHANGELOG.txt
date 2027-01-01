@@ -1,5 +1,8 @@
 Grand Spotlight changelog
 
+Unreleased
+- Unified default scanline scroll speed to 2 px/s (range 0.5 to 20 px/s) and synced `ThemeKit.lua` with physical-pixel scanline snapping and a shared phase clock across all Grand addons.
+
 0.1.0 (2026-12-30)
 - Initial standalone release of Grand Spotlight (`Ctrl+Space`, `/gspot`, `/grandspotlight`), including the shared `/gdebug` command (`/gdebug` prints a concise status for each installed Grand addon; `/gdebug spotlight` prints Spotlight details).
 - Live dynamic search across installed addon slash commands (with alias grouping and argument forwarding), addon settings pages (Blizzard Settings and Grand Minimap Hub addons), and optional QuestieDB NPCs, quests, services and places.
