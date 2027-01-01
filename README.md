@@ -2,7 +2,7 @@
 
 **A standalone quick-search bar (`Ctrl+Space`) for World of Warcraft Forever (`1.60.1 / 1.60.2`, Interface `16001`).**
 
-Open the bar from anywhere to run installed addon slash commands, jump into addon settings pages, toggle live Grand addon settings and safe WoW interface CVars, or locate NPCs, quests, services, and places. Works standalone with zero required dependencies, and connects automatically with **Grand Navigator**, **Grand Creator Kit**, **Grand Compass HUD**, **Grand Notifier**, **Grand Radar**, and **QuestieDB** when installed.
+Open the bar from anywhere to run installed addon slash commands, jump into addon settings pages, toggle live Grand addon settings and safe WoW interface CVars, or locate NPCs, quests, services, and places. Works standalone with zero required dependencies, and connects automatically with **Grand Navigator**, **Grand Creator Kit**, **Grand Compass HUD**, **Grand Notifier**, **Grand Radar**, **Grand Weather UI**, and **QuestieDB** when installed.
 
 ---
 
@@ -16,7 +16,7 @@ Open the bar from anywhere to run installed addon slash commands, jump into addo
   - **Character-Aware `trainer`:** generic `trainer` surfaces nearest trainers for your own class, learned professions, Weapon Master, and Riding Trainer at the top while keeping specific queries like `alchemy trainer` or `mage trainer` working.
   - **Ranged-Weapon-Aware Ammo Vendors:** separates Arrow vendors (`arrows`, `bowyer`) from Bullet/Shot vendors (`bullets`, `shot`, `shells`, `gunsmith`), and prioritizes Arrow vendors when a Bow or Crossbow is equipped or Bullet vendors when a Gun is equipped on generic `ammo` searches.
 - **Routing or Native Map Pin** — Picking a location routes directly through **Grand Navigator** (`GrandNavigatorAPI`, passing `title`, `npcId`, and `npcName` for 10 yd default arrival and automatic clearing when talking to the target NPC), or places a super-tracked native Blizzard map pin standalone.
-- **Reveal Animation, Typing Shake & Ambient Weather** — Smooth open/close reveal animation matching Grand Compass HUD's XP Tooltip and Grand Notifier's tray (honoring `GrandCompassHUDDB.tipP` timings when present while keeping the search box immediately typable), toggleable **Typing Shake** micro-shake on keystrokes that shakes settled snow off the bar in **Grand Creator Kit** ambient weather, animated scrolling scanlines, and corner ornaments.
+- **Reveal Animation, Typing Shake & Ambient Weather** — Smooth open/close reveal animation matching Grand Compass HUD's XP Tooltip and Grand Notifier's tray (honoring `GrandCompassHUDDB.tipP` timings when present while keeping the search box immediately typable), toggleable **Typing Shake** micro-shake on keystrokes that shakes settled snow off the bar in **Grand Weather UI**, animated scrolling scanlines, and corner ornaments.
 - **Themes, Shared Hub & 9 Languages** — Includes all 24 built-in themes, custom themes and live preview from **Grand Creator Kit**, **Match All Grand Addons**, the shared **Grand Minimap Button**, and reload-free switching across English, German (`deDE`), Spanish (`esES` / `esMX`), French (`frFR`), Korean (`koKR`), Brazilian Portuguese (`ptBR` / `ptPT`), Russian (`ruRU`), Simplified Chinese (`zhCN`), and Traditional Chinese (`zhTW`).
 
 ---
@@ -43,14 +43,15 @@ Open the bar from anywhere to run installed addon slash commands, jump into addo
 
 ## The Grand Addons Suite
 
-All six standalone addons for WoW Forever share the 24 built-in themes, **Match All Grand Addons**, scanline/ornament styling, and the **Grand Minimap Button**:
+All seven standalone addons for WoW Forever share the 24 built-in themes, **Match All Grand Addons**, scanline/ornament styling, and the **Grand Minimap Button**:
 
 - **Grand Compass HUD** — Rotating compass bar with integrated XP fill, party portrait arrows, and world markers.
-- **Grand Creator Kit** — Theme studio (colors, scanlines, corner ornaments, live preview) and optional zone-aware ambient weather.
+- **Grand Creator Kit** — Theme studio (colors, scanlines, corner ornaments, live preview).
 - **Grand Navigator** — Navmesh pathfinding and multi-leg travel planning across Eastern Kingdoms, Kalimdor, and Zephras Isle; powers routing for picked Spotlight locations.
 - **Grand Notifier** — Real-time combat, whisper, auction, mail, group, and character alerts with a swipeable tray and movable bell.
 - **Grand Radar** — Standalone see-through vector overlay map with walls, roads, solid objects, contours, and quest or service marks.
 - **Grand Spotlight** — Quick-search bar (`Ctrl+Space`) for slash commands, addon settings, live `[Setting]` and `[CVar]` toggles, and optional QuestieDB NPCs, quests, services, and places.
+- **Grand Weather UI** — Optional snow, rain, ashes and cinders over the interface, by zone and by the weather in the game.
 
 ---
 
