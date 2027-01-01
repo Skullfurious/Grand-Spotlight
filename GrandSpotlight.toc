@@ -11,7 +11,7 @@
 ## Notes-zhTW: 快速搜尋列（Ctrl+空白鍵），可搜尋斜線指令、插件設定、NPC、任務、服務與地點。/gspot 開啟搜尋列。
 ## Author: skullfurious
 ## X-License: GPL-3.0-or-later
-## Version: 0.1.0
+## Version: 0.1.1
 ## X-Curse-Project-ID: 1918613
 ## OptionalDeps: GrandCreatorKit, GrandNavigator, Questie
 ## SavedVariables: GrandSpotlightDB

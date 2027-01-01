@@ -6,7 +6,7 @@ local GS = GrandSpotlight
 local L, Kit = GS.L, GS.ThemeKit
 local format = string.format
 
-GS.version = "0.1.0"
+GS.version = "0.1.1"
 GS.NAME = "Grand Spotlight"
 GS.KEY = "CTRL-SPACE"
 GS.BINDING_ACTION = "GRANDSPOTLIGHT_TOGGLE"
